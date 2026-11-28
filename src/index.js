@@ -92,6 +92,13 @@ async function rattacherProjets(env) {
         AND (instr(upper(operations.libelle), p.motif) > 0 OR instr(upper(coalesce(operations.contrepartie, '')), p.motif) > 0))`).run();
 }
 
+// « Paris 2026, #Été » → « #paris-2026 #ete » : tags en minuscules, sans accents, séparés par des espaces.
+function nettoyerTags(t) {
+  return [...new Set(String(t || '').split(/[\s,;]+/).map((x) => x.replace(/^#+/, '')).filter(Boolean)
+    .map((x) => '#' + x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''))
+    .filter((x) => x.length > 1))].slice(0, 10).join(' ');
+}
+
 const psuDe = (req) => ({ ip: req.headers.get('cf-connecting-ip') || '', agent: req.headers.get('user-agent') || '' });
 
 // ---------- routes ----------
@@ -138,6 +145,7 @@ async function router(req, env) {
     const ops = [];
     if ('categorie' in corps) ops.push(env.DB.prepare('UPDATE operations SET categorie = ? WHERE id = ?').bind(corps.categorie || null, id));
     if ('projet' in corps) ops.push(env.DB.prepare('UPDATE operations SET projet = ? WHERE id = ?').bind(corps.projet ?? '', id));
+    if ('tags' in corps) ops.push(env.DB.prepare('UPDATE operations SET tags = ? WHERE id = ?').bind(nettoyerTags(corps.tags) || null, id));
     if ('note' in corps) ops.push(env.DB.prepare('UPDATE operations SET note = ? WHERE id = ?').bind(String(corps.note || '').trim().slice(0, 200) || null, id));
     if (ops.length) await env.DB.batch(ops);
     return repondre({ ok: true });
@@ -166,13 +174,31 @@ async function router(req, env) {
     await env.DB.prepare('DELETE FROM regles WHERE id = ?').bind(decodeURIComponent(m[1])).run();
     return repondre({ ok: true });
   }
+  // Tags : taguer toutes les dépenses d'une période (ex. un week-end), ou retirer un tag partout.
+  if (p === '/api/tags' && req.method === 'POST') {
+    const c = await req.json();
+    const tag = nettoyerTags(c.tag).split(' ')[0];
+    if (!tag) return repondre({ erreur: 'Tag invalide.' }, 400);
+    if (c.action === 'retirer') {
+      const r = await env.DB.prepare(`UPDATE operations SET tags = NULLIF(trim(replace(' ' || tags || ' ', ' ' || ? || ' ', ' ')), '')
+        WHERE (' ' || coalesce(tags, '') || ' ') LIKE '% ' || ? || ' %'`).bind(tag, tag).run();
+      return repondre({ ok: true, nombre: r.meta?.changes ?? 0 });
+    }
+    const jour = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null);
+    if (!jour(c.du) || !jour(c.au)) return repondre({ erreur: 'Période invalide.' }, 400);
+    const r = await env.DB.prepare(`UPDATE operations SET tags = trim(coalesce(tags, '') || ' ' || ?)
+      WHERE date BETWEEN ? AND ? AND montant < 0 AND (' ' || coalesce(tags, '') || ' ') NOT LIKE '% ' || ? || ' %'
+        AND compte IN (SELECT id FROM comptes WHERE masque = 0 AND type != 'epargne') ${c.carte ? 'AND carte IS NOT NULL' : ''}`)
+      .bind(tag, jour(c.du), jour(c.au), tag).run();
+    return repondre({ ok: true, nombre: r.meta?.changes ?? 0 });
+  }
   // Opérations d'une période (pour l'analyse et les moyennes), en format compact.
   if (p === '/api/historique' && req.method === 'GET') {
     // Opérations depuis un mois donné (13 mois par défaut), en format compact, pour la recherche,
     // les graphiques et l'analyse. date_compta : jour où l'argent a vraiment quitté le compte.
     const d = new Date(); d.setUTCMonth(d.getUTCMonth() - 12);
     const depuis = /^\d{4}-\d{2}$/.test(url.searchParams.get('depuis') || '') ? url.searchParams.get('depuis') : d.toISOString().slice(0, 7);
-    const r = await env.DB.prepare(`SELECT o.id, o.compte, o.date, o.montant, o.libelle, o.contrepartie, o.statut, o.categorie, o.projet, o.note, o.carte,
+    const r = await env.DB.prepare(`SELECT o.id, o.compte, o.date, o.montant, o.libelle, o.contrepartie, o.statut, o.categorie, o.projet, o.note, o.carte, o.tags,
         COALESCE(json_extract(o.brut, '$.booking_date'), o.date) AS date_compta
       FROM operations o JOIN comptes c ON c.id = o.compte WHERE c.masque = 0 AND o.date >= ? ORDER BY o.date DESC, o.id`).bind(`${depuis}-01`).all();
     return repondre({ depuis, operations: r.results });
@@ -454,7 +480,7 @@ async function etat(env, mois) {
     env.DB.prepare('SELECT id, banque, pays, expire, cree, statut, erreur FROM connexions ORDER BY cree'),
     // Le mois demandé, plus les 10 premiers jours du mois suivant : le prélèvement des cartes
     // à débit différé (le 4) couvre les achats du mois demandé.
-    env.DB.prepare(`SELECT o.id, o.compte, o.date, o.montant, o.libelle, o.contrepartie, o.statut, o.vu, o.categorie, o.projet, o.carte, o.note
+    env.DB.prepare(`SELECT o.id, o.compte, o.date, o.montant, o.libelle, o.contrepartie, o.statut, o.vu, o.categorie, o.projet, o.carte, o.note, o.tags
       FROM operations o JOIN comptes c ON c.id = o.compte
       WHERE c.masque = 0 AND o.date BETWEEN ? AND ?
       ORDER BY o.date DESC, o.vu DESC, o.id`).bind(debut, `${suivant(mois)}-10`),

@@ -75,6 +75,10 @@ const EVOLUTIONS = [
   [8, (db) => [
     db.prepare('ALTER TABLE projets ADD COLUMN echeancier TEXT'),
   ]],
+  // 9 : tags des opérations (« #paris »), séparés par des espaces ; restent dans le budget.
+  [9, (db) => [
+    db.prepare('ALTER TABLE operations ADD COLUMN tags TEXT'),
+  ]],
 ];
 
 let pret = null;

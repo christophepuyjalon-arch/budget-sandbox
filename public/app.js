@@ -208,7 +208,8 @@ function calculer(d) {
     const epargne = typeCompte(d, o.compte) === 'epargne';
     const projet = o.projet ? d.projets.find((p) => p.id === o.projet) : null;
     const cat = epargne ? null : categorieDe(o, d);
-    const x = { ...o, cat, projetNom: projet?.nom || null, epargne, commentaire: noteDe(o) };
+    const commentaire = noteDe(o);
+    const x = { ...o, cat, projetNom: projet?.nom || null, epargne, commentaire, tagsListe: tagsDe(o, commentaire) };
     ops.push(x);
     if (epargne || projet) continue;
     if (cat) parCat[cat] -= o.montant;
@@ -512,6 +513,7 @@ function htmlOp(o, d, avecDate = false) {
     <span class="libelle">${echapper(o.libelle)}</span>
     <span class="montant ${o.montant > 0 ? 'positif' : ''}">${fmtSigne(o.montant)}</span>
     ${o.commentaire ? `<span class="note">${echapper(o.commentaire)}</span>` : ''}
+    ${o.tagsListe?.length ? `<span class="tags-op">${o.tagsListe.map((t) => `<i>${echapper(t)}</i>`).join('')}</span>` : ''}
     <span class="puce-cat ${!o.cat && !o.projetNom && !o.epargne ? 'vide' : ''} ${o.categorie || (o.projet && o.projet !== '') ? 'manuel' : ''}">${echapper(etiquette)}</span>
     ${detail ? `<small>${echapper(detail)}</small>` : ''}</button>`;
 }
@@ -582,6 +584,7 @@ function ouvrirFiche(o) {
   $('fiche-regle').hidden = true;
   $('fiche-motif').value = motifPropose(o);
   $('fiche-note').value = o.commentaire || '';
+  dessinerTagsFiche();
   $('fiche-montant-seul').checked = false;
   $('fiche-montant-seul-texte').textContent = `Seulement pour ce montant (${fmt(Math.abs(o.montant))})`;
   majFicheRecurrente();
@@ -928,7 +931,8 @@ async function chargerHistorique() {
 function enrichir(o, d) {
   const epargne = typeCompte(d, o.compte) === 'epargne';
   const projet = o.projet ? d.projets.find((p) => p.id === o.projet) : null;
-  return { ...o, cat: epargne ? null : categorieDe(o, d), projetNom: projet?.nom || null, epargne, commentaire: noteDe(o) };
+  const commentaire = noteDe(o);
+  return { ...o, cat: epargne ? null : categorieDe(o, d), projetNom: projet?.nom || null, epargne, commentaire, tagsListe: tagsDe(o, commentaire) };
 }
 function opsHistorique() {
   const d = donnees;
@@ -960,7 +964,7 @@ async function rechercher() {
     if (!passeFiltre(o)) return false;
     if (!q) return true;
     if (montantCherche !== null && Math.abs(o.montant) === montantCherche) return true;
-    return normaliser(`${o.libelle} ${o.contrepartie || ''} ${o.commentaire || ''}`).includes(q);
+    return normaliser(`${o.libelle} ${o.contrepartie || ''} ${o.commentaire || ''} ${(o.tagsListe || []).join(' ')}`).includes(q);
   });
   const total = res.reduce((t, o) => t + o.montant, 0);
   $('resultats-resume').textContent = res.length
@@ -1087,26 +1091,45 @@ async function dessinerGraphiques() {
   $('g-cat').setAttribute('aria-label', `${cat?.nom} par mois, moyenne ${fmt(moyenne)}`);
   tableau('t-cat', ['Mois', cat?.nom || ''], moisL.map((m, i) => [nomMois(m), fmt(valeurs[i])]).concat([['Moyenne (mois complets)', fmt(moyenne)]]));
 
-  // 3. Répartition du mois affiché (barres horizontales triées)
+  // 3. Budget et réalisé du mois affiché : réalisé en barre pleine sur fond de budget.
   const moisR = donnees.mois;
-  $('titre-repartition').textContent = `Répartition : ${nomMois(moisR)}`;
-  const rep = {};
+  $('titre-repartition').textContent = `Budget et réalisé : ${nomMois(moisR)}`;
+  const reel = {};
   for (const o of ops) {
-    if (!o.date.startsWith(moisR)) continue;
-    const cle = o.projet ? `Projet · ${o.projetNom}` : o.cat ? (types[o.cat] === 'hors' ? null : nomCategorie(d, o.cat)) : 'À classer';
-    if (cle) rep[cle] = (rep[cle] || 0) - o.montant;
+    if (!o.date.startsWith(moisR) || o.projet) continue;
+    const cle = o.cat || '__aclasser';
+    if (o.cat && types[o.cat] === 'hors') continue;
+    reel[cle] = (reel[cle] || 0) - o.montant;
   }
-  const lignesRep = Object.entries(rep).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  $('cadre-repartition').style.height = `${Math.max(120, lignesRep.length * 34 + 30)}px`;
+  const lignesRep = [
+    ...d.categories.filter((c) => c.type !== 'hors').map((c) => ({ nom: c.nom, budget: c.type === 'fixe' || c.type === 'enveloppe' ? c.budget : 0, reel: Math.max(reel[c.id] || 0, 0) })),
+    { nom: 'À classer', budget: 0, reel: Math.max(reel.__aclasser || 0, 0) },
+  ].filter((l) => l.budget || l.reel).sort((a, b) => (b.budget - a.budget) || (b.reel - a.reel));
+  const filet = couleur('--filet');
+  $('legende-repartition').innerHTML = `<span><i style="background:${filet}"></i>Budget</span><span><i style="background:${s1}"></i>Réalisé</span><span><i style="background:${s2}"></i>Au-delà du budget</span>`;
+  $('cadre-repartition').style.height = `${Math.max(120, lignesRep.length * 36 + 30)}px`;
   graphique('g-repartition', {
     type: 'bar',
-    data: { labels: lignesRep.map(([n]) => n), datasets: [{ label: 'Dépensé', data: lignesRep.map(([, v]) => v / 100), backgroundColor: s1, borderRadius: 4, borderSkipped: 'left', maxBarThickness: 18 }] },
-    options: (() => { const o = optionsCommunes({ indexAxis: 'y' }); o.interaction = { mode: 'nearest', axis: 'y', intersect: false };
+    data: {
+      labels: lignesRep.map((l) => l.nom),
+      datasets: [
+        { label: 'Réalisé', data: lignesRep.map((l) => l.reel / 100), backgroundColor: lignesRep.map((l) => (l.budget && l.reel > l.budget ? s2 : s1)),
+          borderRadius: 3, borderSkipped: false, barPercentage: 0.45, categoryPercentage: 1, grouped: false, order: 1 },
+        { label: 'Budget', data: lignesRep.map((l) => l.budget / 100), backgroundColor: filet,
+          borderRadius: 3, borderSkipped: false, barPercentage: 0.85, categoryPercentage: 1, grouped: false, order: 2 },
+      ],
+    },
+    options: (() => { const o = optionsCommunes({ indexAxis: 'y' }); o.interaction = { mode: 'index', axis: 'y', intersect: false };
       o.scales = { x: { ...o.scales.y, grid: { color: couleur('--filet') } }, y: { grid: { display: false }, border: { display: false }, ticks: { color: couleur('--encre'), autoSkip: false,
         callback(v) { const n = this.getLabelForValue(v); return n.length > 20 ? `${n.slice(0, 19)}…` : n; } } } };
-      o.plugins.tooltip.callbacks.title = (items) => items[0].label; return o; })(),
+      o.plugins.tooltip.callbacks.title = (items) => items[0].label;
+      o.plugins.tooltip.callbacks.label = (c) => (c.dataset.label === 'Budget' && !c.raw ? 'Sans budget' : `${c.dataset.label} : ${fmt(c.raw * 100)}`);
+      return o; })(),
   });
-  tableau('t-repartition', ['Catégorie', 'Dépensé'], lignesRep.map(([n, v]) => [n, fmt(v)]));
+  tableau('t-repartition', ['Catégorie', 'Budget', 'Réalisé', 'Écart'], lignesRep.map((l) => [l.nom, l.budget ? fmt(l.budget) : '–', fmt(l.reel), l.budget ? fmtSigne(l.budget - l.reel) : '–']));
+
+  // Tags
+  dessinerTags(ops);
 
   // 4. Solde du compte, reconstitué à rebours depuis le solde actuel
   const courants = d.comptes.filter((c) => !c.masque && c.type !== 'epargne');
@@ -2307,6 +2330,105 @@ function majConseil() {
   $('conseil').hidden = false;
 }
 $('conseil-fermer').addEventListener('click', () => { ecrire('conseil-masque', aujourdhui()); $('conseil').hidden = true; });
+
+// ---------- tags ----------
+// Une opération garde sa catégorie ; ses tags (colonne tags + « #mots » du commentaire) permettent
+// de regrouper des dépenses de plusieurs catégories (un week-end, un anniversaire…).
+const nettoyerTag = (t) => {
+  const x = String(t || '').trim().replace(/^#+/, '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return x ? `#${x}` : '';
+};
+function tagsDe(o, commentaire) {
+  const l = String(o.tags || '').split(' ').filter(Boolean);
+  for (const m of String(commentaire || '').match(/#[\p{L}\p{N}_-]+/gu) || []) l.push(nettoyerTag(m));
+  return [...new Set(l.filter(Boolean))];
+}
+function tousLesTags() {
+  if (!historique) return [];
+  const compte = {};
+  for (const o of opsHistorique()) for (const t of o.tagsListe) compte[t] = (compte[t] || 0) + 1;
+  return Object.entries(compte).sort((a, b) => b[1] - a[1]).map(([t]) => t);
+}
+function dessinerTagsFiche() {
+  const o = ficheOp;
+  const propres = String(o.tags || '').split(' ').filter(Boolean);
+  const duCommentaire = (o.tagsListe || []).filter((t) => !propres.includes(t));
+  $('fiche-tags').innerHTML = propres.map((t) => `<button type="button" data-retirer-tag="${echapper(t)}" aria-label="Retirer ${echapper(t)}">${echapper(t)} ×</button>`).join('')
+    + duCommentaire.map((t) => `<span class="tag-commentaire" title="Vient du commentaire">${echapper(t)}</span>`).join('')
+    || '<span class="discret-texte">Aucun tag.</span>';
+  const suggestions = tousLesTags().filter((t) => !propres.includes(t)).slice(0, 8);
+  $('fiche-tags-suggestions').innerHTML = suggestions.map((t) => `<button type="button" data-ajouter-tag="${echapper(t)}">+ ${echapper(t)}</button>`).join('');
+}
+async function enregistrerTagsFiche(liste) {
+  const o = ficheOp;
+  o.tags = liste.join(' ');
+  try {
+    await api(`/api/operations/${encodeURIComponent(o.id)}`, { method: 'PATCH', body: JSON.stringify({ tags: o.tags }) });
+    o.tagsListe = tagsDe(o, o.commentaire);
+    const h = historique?.operations.find((x) => x.id === o.id);
+    if (h) h.tags = o.tags;
+    dessinerTagsFiche();
+  } catch (e) { alert(e.message); }
+}
+const tagsPropres = () => String(ficheOp.tags || '').split(' ').filter(Boolean);
+$('btn-fiche-tag').addEventListener('click', () => {
+  const t = nettoyerTag($('fiche-tag-nouveau').value);
+  if (!t) return;
+  $('fiche-tag-nouveau').value = '';
+  enregistrerTagsFiche([...new Set([...tagsPropres(), t])]);
+});
+$('fiche-tag-nouveau').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('btn-fiche-tag').click(); } });
+$('fiche-tags').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-retirer-tag]');
+  if (b) enregistrerTagsFiche(tagsPropres().filter((t) => t !== b.dataset.retirerTag));
+});
+$('fiche-tags-suggestions').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ajouter-tag]');
+  if (b) enregistrerTagsFiche([...new Set([...tagsPropres(), b.dataset.ajouterTag])]);
+});
+
+// Totaux par tag (12 mois), avec la répartition par catégorie.
+function dessinerTags(ops) {
+  const d = donnees;
+  const parTag = {};
+  for (const o of ops) {
+    for (const t of o.tagsListe || []) {
+      const x = (parTag[t] ??= { tag: t, total: 0, n: 0, debut: o.date, fin: o.date, cats: {} });
+      x.total -= o.montant; x.n++;
+      if (o.date < x.debut) x.debut = o.date;
+      if (o.date > x.fin) x.fin = o.date;
+      const c = o.projet ? `Projet · ${o.projetNom}` : o.cat ? nomCategorie(d, o.cat) : 'À classer';
+      x.cats[c] = (x.cats[c] || 0) - o.montant;
+    }
+  }
+  const liste = Object.values(parTag).sort((a, b) => b.fin.localeCompare(a.fin));
+  const periode = (x) => (x.debut === x.fin ? dateCourteJ(x.debut) : `${dateCourteJ(x.debut)} → ${dateCourteJ(x.fin)}`);
+  $('liste-tags').innerHTML = liste.map((x) => `<li><button data-tag="${echapper(x.tag)}">
+      <span class="tag-haut"><b>${echapper(x.tag)}</b><b>${fmt(x.total)}</b></span>
+      <small>${Object.entries(x.cats).sort((a, b) => b[1] - a[1]).map(([c, v]) => `${echapper(c)} ${fmtCourt(v)}`).join(' · ')}</small>
+      <small>${x.n} opération${x.n > 1 ? 's' : ''} · ${periode(x)}</small></button></li>`).join('')
+    || '<li class="vide">Aucun tag pour l’instant. Ajoute-en depuis la fiche d’une opération, ou tague une période ci-dessous.</li>';
+}
+$('liste-tags').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tag]');
+  if (!b) return;
+  afficherPage('operations');
+  choisirFiltre('');
+  $('recherche').value = b.dataset.tag;
+  rechercher();
+});
+$('form-tag-periode').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const tag = nettoyerTag($('tag-periode-nom').value);
+  if (!tag) return;
+  try {
+    const r = await api('/api/tags', { method: 'POST', body: JSON.stringify({ tag, du: $('tag-periode-du').value, au: $('tag-periode-au').value, carte: $('tag-periode-carte').checked }) });
+    alert(`${r.nombre} opération${r.nombre > 1 ? 's' : ''} taguée${r.nombre > 1 ? 's' : ''} ${tag}.`);
+    $('form-tag-periode').reset();
+    await charger();
+    dessinerGraphiques();
+  } catch (err) { alert(err.message); }
+});
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 demarrer();

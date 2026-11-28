@@ -7,6 +7,7 @@ Budget récupère automatiquement les opérations de vos comptes bancaires (via 
 - **Recherche** (en haut de l’onglet Opérations) : texte libre (libellé, commentaire, montant) et/ou catégorie, sur les 12 derniers mois, avec le total.
 - **Projets** : solde du livret projets (saisi à la main), rentrées prévues (13e mois…), plan mois par mois du livret avec le premier mois où il manquerait de l’argent, et pour chaque projet un échéancier facultatif (réservations en mai, solde en août…). Sans échéancier, le reste est réparti à parts égales sur les mois du projet.
 - **Atterrissage du mois** (en tête de Graphiques, et en conclusion de l’écran Aujourd’hui) : revenus du mois moins dépenses du mois, épargne programmée comprise, projets à part, achats carte comptés le mois de l’achat. Pré-clôture pendant le mois (avec ce qui est encore attendu), clôture ensuite ; revenus exceptionnels signalés ; graphique sur 12 mois.
+- **Tags** (`#paris`) : une opération garde sa catégorie et peut porter des tags (depuis sa fiche, ou « Taguer une période » pour un week-end entier). Totaux par tag sur 12 mois, répartis par catégorie, dans Graphiques.
 - **Graphiques** : dépenses par mois face au budget, une catégorie dans le temps, répartition du mois, évolution du solde.
 - **Réglages** : budgets mensuels, projets (budget sur une période, rattachement automatique par motif), type de chaque compte (courant, carte à débit différé, épargne).
 

@@ -428,3 +428,20 @@ body.projection #section-projets, body.projection #section-suivi, body.projectio
 .conseil span { flex: 1; }
 .conseil-fermer { background: none; border: 0; font-size: 20px; line-height: 1; padding: 0 4px; color: var(--encre-2); min-height: 32px; }
 body.projection #conseil { display: none; }
+
+/* Tags */
+.tags-op { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.tags-op i { font-style: normal; font-size: 12px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--serie-1) 15%, var(--surface)); color: var(--encre); }
+.fiche-tags { margin-top: 12px; }
+.etiquette-champ { display: block; font-size: 14px; color: var(--encre-2); margin-bottom: 4px; }
+.fiche-tags .ligne-form { margin-top: 6px; }
+.fiche-tags .ligne-form .secondaire { width: auto; margin-top: 0; }
+.fiche-tags .suggestions { margin-top: 6px; }
+.fiche-tags .suggestions button { background: none; border-style: dashed; }
+.tag-commentaire { font-size: 14px; padding: 6px 10px; border-radius: 999px; border: 1px dotted var(--filet); color: var(--encre-2); }
+.liste-tags { list-style: none; margin: 4px 0 0; padding: 0; }
+.liste-tags button { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--filet); padding: 10px 0; display: grid; gap: 2px; }
+.tag-haut { display: flex; justify-content: space-between; gap: 10px; }
+.tag-haut b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.liste-tags small { color: var(--encre-2); font-size: 13px; }
+.taguer-periode { margin-top: 10px; }

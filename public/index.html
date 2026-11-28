@@ -249,6 +249,25 @@
     <details><summary>Voir les chiffres</summary><div id="t-atterrissage" class="table-defile"></div></details>
   </section>
 
+  <section class="graphique" id="bloc-tags">
+    <h2>Tags</h2>
+    <p class="discret-texte">Ce qu’a coûté un week-end, un anniversaire, une rentrée… sans sortir ces dépenses du budget. Total sur 12 mois, par catégorie. Touche un tag pour voir ses opérations.</p>
+    <ul id="liste-tags" class="liste-tags"></ul>
+    <details class="taguer-periode">
+      <summary>Taguer une période</summary>
+      <form id="form-tag-periode">
+        <label for="tag-periode-nom">Tag</label><input id="tag-periode-nom" required placeholder="#paris" autocapitalize="none">
+        <div class="deux">
+          <div><label for="tag-periode-du">Du</label><input id="tag-periode-du" type="date" required></div>
+          <div><label for="tag-periode-au">Au</label><input id="tag-periode-au" type="date" required></div>
+        </div>
+        <label class="case"><input type="checkbox" id="tag-periode-carte"> Seulement les paiements par carte</label>
+        <button type="submit" class="principal">Taguer les dépenses de la période</button>
+        <p class="discret-texte">Toutes les dépenses de la période reçoivent le tag ; retire-le ensuite des opérations qui n’ont rien à voir (depuis leur fiche).</p>
+      </form>
+    </details>
+  </section>
+
   <section class="graphique">
     <h2>Creux de trésorerie</h2>
     <p class="discret-texte">Le solde le plus bas atteint chaque mois sur le compte joint (en général juste après le prélèvement des cartes). S’ils descendent de mois en mois, le budget ne tient pas sur la durée.</p>
@@ -273,7 +292,8 @@
   </section>
 
   <section class="graphique">
-    <h2 id="titre-repartition">Répartition du mois</h2>
+    <h2 id="titre-repartition">Budget et réalisé</h2>
+    <div class="legende" id="legende-repartition"></div>
     <div class="cadre-graph haut-variable" id="cadre-repartition"><canvas id="g-repartition" role="img"></canvas></div>
     <details><summary>Voir les chiffres</summary><div id="t-repartition" class="table-defile"></div></details>
   </section>
@@ -384,6 +404,16 @@
     <div id="fiche-categories" class="puces" role="radiogroup" aria-label="Catégorie"></div>
     <label for="fiche-note">Commentaire</label>
     <input id="fiche-note" maxlength="200" placeholder="ex. Dentiste des enfants" autocomplete="off">
+    <div class="fiche-tags">
+      <span class="etiquette-champ">Tags <small>(enregistrés tout de suite)</small></span>
+      <div id="fiche-tags" class="puces petites"></div>
+      <div class="ligne-form">
+        <label for="fiche-tag-nouveau" class="masque-visuel">Nouveau tag</label>
+        <input id="fiche-tag-nouveau" placeholder="#paris" autocomplete="off" autocapitalize="none">
+        <button type="button" id="btn-fiche-tag" class="secondaire">Ajouter</button>
+      </div>
+      <div id="fiche-tags-suggestions" class="puces petites suggestions"></div>
+    </div>
     <div id="fiche-regle" class="fiche-regle" hidden>
       <label class="case"><input type="checkbox" id="fiche-toujours" checked> <span id="fiche-toujours-texte">Faire de même pour les opérations contenant :</span></label>
       <input id="fiche-motif" maxlength="60" aria-label="Motif">

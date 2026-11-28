@@ -1,6 +1,9 @@
 // Budget — interface
 'use strict';
 
+// Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
+const VERSION_APP = 32;
+
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 const eurosSigne = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', signDisplay: 'exceptZero' });
@@ -246,7 +249,7 @@ function afficherApp() {
   $('activation').hidden = true;
   $('installer').hidden = true;
   $('app').hidden = false;
-  $('moi-nom').textContent = moi ? `Activé au nom de ${moi.nom}${moi.admin ? ' (administrateur)' : ''}.` : '';
+  $('moi-nom').textContent = moi ? `Activé au nom de ${moi.nom}${moi.admin ? ' (administrateur)' : ''}. Version ${VERSION_APP}.` : '';
   for (const id of ['bloc-banque', 'bloc-famille', 'bloc-budgets', 'bloc-comptes', 'bloc-tresorerie']) $(id).hidden = !moi?.admin;
   const cache = lire(`etat:${mois}`);
   if (cache?.categories) { donnees = cache; dessiner(); }

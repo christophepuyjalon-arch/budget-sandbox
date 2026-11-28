@@ -105,6 +105,11 @@
     <div id="anneaux" class="anneaux"></div>
   </section>
 
+  <div id="conseil" class="conseil" hidden role="note">
+    <span id="conseil-texte"></span>
+    <button id="conseil-fermer" class="conseil-fermer" aria-label="Masquer le conseil pour aujourd’hui">×</button>
+  </div>
+
   <section aria-label="Prévision du solde" id="section-prevision" hidden>
     <h3 class="titre-section">Prévision du solde</h3>
     <div class="indicateurs">
@@ -112,6 +117,7 @@
       <div><span class="etiquette">Point bas</span><b id="prev-bas">–</b><small id="prev-bas-date"></small></div>
     </div>
     <p id="tresorerie" class="tresorerie" hidden></p>
+    <p id="objectif-creux" class="objectif-creux" hidden></p>
     <div class="cadre-graph petit"><canvas id="g-prevision" role="img" aria-label="Solde réel puis prévu"></canvas></div>
     <p class="legende"><span><i class="ligne-pleine"></i>Solde réel</span><span><i class="ligne-tirets"></i>Prévu</span></p>
     <details class="a-venir" id="a-venir-bloc">
@@ -300,6 +306,9 @@
       <div><label for="treso-coussin">Coussin de sécurité (€)</label><input id="treso-coussin" type="number" inputmode="decimal" step="50"></div>
       <div><label for="treso-decouvert">Découvert autorisé (€)</label><input id="treso-decouvert" type="number" inputmode="decimal" min="0" step="100"></div>
     </div>
+    <label for="treso-objectif">Objectif de creux (€) <small>(facultatif)</small></label>
+    <input id="treso-objectif" type="number" inputmode="decimal" step="100" placeholder="ex. -1000">
+    <p class="discret-texte">Le solde le plus bas que tu vises chaque mois (négatif si tu pars de loin). Remonte-le petit à petit : −2 000, puis −1 000, puis 0…</p>
     <p class="discret-texte">Coussin : le solde minimum que tu veux garder (0 pour commencer, puis plus si tu progresses).</p>
     <button id="btn-treso" class="principal">Enregistrer</button>
   </section>

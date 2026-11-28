@@ -280,6 +280,7 @@ function dessiner() {
   dessinerAccueil(d, calcul);
   dessinerOperations(d, calcul);
   $('section-prevision').hidden = d.mois !== moisCourant() || !d.comptes.length;
+  majConseil();
   if (!$('page-projets').hidden) dessinerPageProjets();
   if (d.mois !== moisCourant()) majLigneAtterrissage();
   if (d.mois === moisCourant()) dessinerPrevision();
@@ -2152,7 +2153,7 @@ $('operations').addEventListener('click', (e) => {
 // Compare la prévision du compte joint au coussin de sécurité et au découvert autorisé,
 // et dit quoi faire : combien il faudrait, et avant quand.
 // decouvert : null tant qu'il n'est pas réglé (on ne sait pas), 0 = aucun découvert autorisé.
-const seuils = () => ({ coussin: donnees?.tresorerie?.coussin || 0, decouvert: donnees?.tresorerie?.decouvert ?? null });
+const seuils = () => ({ coussin: donnees?.tresorerie?.coussin || 0, decouvert: donnees?.tresorerie?.decouvert ?? null, objectif: donnees?.tresorerie?.objectif ?? null });
 function majTresorerie(p) {
   const { coussin, decouvert } = seuils();
   const serie = p.prevu;
@@ -2181,6 +2182,8 @@ function majTresorerie(p) {
   $('tresorerie').hidden = false;
   $('tresorerie').className = `tresorerie niveau-${niveau}`;
   $('tresorerie').innerHTML = texte;
+  majObjectifCreux(p);
+  majConseil();
   $('prev-bas').classList.toggle('negatif', bas < coussin);
 }
 
@@ -2200,7 +2203,8 @@ function dessinerCreux(moisL) {
   }).filter(Boolean);
   const s1 = couleur('--serie-1'), s2 = couleur('--serie-2'), encre2 = couleur('--encre-2');
   $('legende-creux').innerHTML = `<span><i style="background:${s1}"></i>Au-dessus de ${coussin ? 'ton coussin' : 'zéro'}</span>`
-    + `<span><i style="background:${s2}"></i>En dessous</span>${decouvert ? '<span><i class="trait"></i>Découvert autorisé</span>' : ''}`;
+    + `<span><i style="background:${s2}"></i>En dessous</span>${decouvert ? '<span><i class="trait"></i>Découvert autorisé</span>' : ''}`
+    + `${seuils().objectif != null ? '<span><i class="trait-objectif"></i>Objectif</span>' : ''}`;
   if (!lignes.length) return;
   graphique('g-creux', {
     type: 'bar',
@@ -2209,6 +2213,8 @@ function dessinerCreux(moisL) {
       datasets: [
         { label: 'Solde le plus bas', data: lignes.map((l) => l.min / 100), backgroundColor: lignes.map((l) => (l.min < coussin ? s2 : s1)),
           borderRadius: 4, borderSkipped: false, maxBarThickness: 22 },
+        ...(seuils().objectif != null ? [{ type: 'line', label: 'Objectif de creux', data: lignes.map(() => seuils().objectif / 100), borderColor: couleur('--positif'),
+          borderWidth: 2, pointRadius: 0, pointHitRadius: 0 }] : []),
         ...(decouvert ? [{ type: 'line', label: 'Découvert autorisé', data: lignes.map(() => -decouvert / 100), borderColor: encre2, borderWidth: 1.5,
           borderDash: [5, 4], pointRadius: 0, pointHitRadius: 0 }] : []),
       ],
@@ -2232,15 +2238,75 @@ function dessinerReglagesTresorerie() {
   const { coussin, decouvert } = seuils();
   $('treso-coussin').value = Math.round(coussin / 100);
   $('treso-decouvert').value = decouvert == null ? '' : Math.round(decouvert / 100);
+  const { objectif } = seuils();
+  $('treso-objectif').value = objectif == null ? '' : Math.round(objectif / 100);
 }
 $('btn-treso').addEventListener('click', async () => {
   try {
     await api('/api/tresorerie', { method: 'PUT', body: JSON.stringify({ coussin: enCentimesSaisis($('treso-coussin').value),
-      decouvert: $('treso-decouvert').value === '' ? null : enCentimesSaisis($('treso-decouvert').value) }) });
+      decouvert: $('treso-decouvert').value === '' ? null : enCentimesSaisis($('treso-decouvert').value),
+      objectif: $('treso-objectif').value === '' ? null : enCentimesSaisis($('treso-objectif').value) }) });
     await charger({ garderHistorique: true });
     statut('Trésorerie enregistrée ✓');
   } catch (e) { alert(e.message); }
 });
+
+// ---------- objectif de creux ----------
+// Le creux du mois précédent (réel) et le prochain creux prévu, face à l'objectif.
+let creuxMoisDernier = null;
+function majObjectifCreux(p) {
+  const { objectif } = seuils();
+  $('objectif-creux').hidden = objectif == null;
+  if (objectif == null) return;
+  const mPrec = decalerMois(moisCourant(), -1);
+  const jours = soldesPasses(`${mPrec}-01`).filter(([j]) => j.startsWith(mPrec));
+  creuxMoisDernier = jours.length ? jours.reduce((a, b) => (b[1] < a[1] ? b : a))[1] : null;
+  const ecart = p.bas.solde - objectif;
+  const atteint = ecart >= 0;
+  $('objectif-creux').className = `objectif-creux ${atteint ? 'atteint' : ''}`;
+  $('objectif-creux').innerHTML = `<b>Objectif de creux : ${fmt(objectif)}</b> · prochain creux prévu ${fmt(p.bas.solde)} le ${dateCourteJ(p.bas.date)} : `
+    + (atteint ? `<b class="positif">objectif tenu ✓</b> (${fmt(ecart)} de marge)` : `encore <b>${fmt(-ecart)}</b> à trouver`)
+    + (creuxMoisDernier != null ? `<br><small>Creux ${deMois(mPrec)} : ${fmt(creuxMoisDernier)}${p.bas.solde > creuxMoisDernier ? ` · le prochain sera ${fmt(p.bas.solde - creuxMoisDernier)} plus haut 👍` : ''}</small>` : '');
+}
+
+// ---------- conseil du jour ----------
+// Un message court tiré des chiffres : encouragement quand ça va, conseil concret quand ça dérape.
+// Un message différent chaque jour ; masquable pour la journée.
+function conseilsPossibles() {
+  const d = donnees, k = calcul;
+  if (!d || !k || d.mois !== moisCourant()) return [];
+  const bravo = [], conseils = [];
+  const jourSemaine = new Date().getDay();
+  for (const c of k.cats.filter((x) => x.type === 'enveloppe' && x.budget)) {
+    const attendu = Math.round(c.budget * k.fraction);
+    const ecart = attendu - c.depense;
+    if (c.depense > c.budget) conseils.push(`${c.nom} a dépassé son budget de ${fmt(c.depense - c.budget)}. D’ici la fin du mois, chaque achat évité dans ${c.nom.toLowerCase()} réduit directement le dépassement.`);
+    else if (ecart > c.budget * 0.08) bravo.push(`${c.nom} : ${fmt(ecart)} de marge sur le rythme du mois. Bien joué, continue comme ça !`);
+    else if (ecart < -c.budget * 0.08) conseils.push(`${c.nom} va plus vite que prévu (${fmt(-ecart)} d’avance sur le rythme). Cette semaine, la règle des 48 h avant tout achat plaisir peut aider.`);
+  }
+  if (prevision && creuxMoisDernier != null && prevision.bas.solde > creuxMoisDernier + 10000) {
+    bravo.push(`Le prochain creux prévu est ${fmt(prevision.bas.solde - creuxMoisDernier)} plus haut que celui du mois dernier. C’est exactement comme ça que le découvert se résorbe. Bravo !`);
+  }
+  const { objectif } = seuils();
+  if (prevision && objectif != null && prevision.bas.solde >= objectif) bravo.push(`Objectif de creux tenu ce mois-ci 🎉 Quand ce sera confirmé, tu pourras viser 500 € plus haut.`);
+  if (k.aClasser >= 5) conseils.push(`${k.aClasser} opérations attendent d’être classées. Deux minutes ce soir, et les chiffres seront justes.`);
+  if (jourSemaine === 0) conseils.push('C’est dimanche : 10 minutes pour classer, regarder les anneaux et le message de trésorerie. Le rituel compte plus que la volonté.');
+  if (k.jour <= 3) conseils.push(`Nouveau mois : prenez 20 minutes à deux pour lire la clôture ${deMois(decalerMois(d.mois, -1))} (en bas de l’écran) et décider de ce qui part au livret.`);
+  const shopping = k.cats.find((c) => c.id === 'shopping');
+  if (shopping && shopping.budget && shopping.depense > shopping.budget * k.fraction && k.jour >= 10) conseils.push('Les restos du midi pèsent souvent lourd dans Shopping. Une soirée de batch cooking par semaine, et c’est autant de gagné.');
+  if (!bravo.length && !conseils.length) bravo.push('Tout est dans les clous aujourd’hui. Un coup d’œil par jour suffit, profite de ta journée !');
+  return [...bravo, ...conseils];
+}
+function majConseil() {
+  const liste = conseilsPossibles();
+  const aujourd = aujourdhui();
+  if (!liste.length || lire('conseil-masque') === aujourd) { $('conseil').hidden = true; return; }
+  // Un message par jour : on tourne dans la liste, en commençant par les encouragements.
+  const n = Math.floor(Date.parse(aujourd) / 86400000);
+  $('conseil-texte').textContent = liste[n % liste.length];
+  $('conseil').hidden = false;
+}
+$('conseil-fermer').addEventListener('click', () => { ecrire('conseil-masque', aujourdhui()); $('conseil').hidden = true; });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 demarrer();

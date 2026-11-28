@@ -233,7 +233,8 @@ async function router(req, env) {
     const c = await req.json();
     const coussin = Math.round(Number(c.coussin) || 0);
     const decouvert = c.decouvert == null || c.decouvert === '' ? null : Math.max(0, Math.round(Number(c.decouvert) || 0));
-    await ecrireReglage(env, 'tresorerie', { coussin, decouvert }).run();
+    const objectif = c.objectif == null || c.objectif === '' ? null : Math.round(Number(c.objectif) || 0);
+    await ecrireReglage(env, 'tresorerie', { coussin, decouvert, objectif }).run();
     return repondre({ ok: true });
   }
   if (p === '/api/categories' && req.method === 'PUT') {

@@ -414,3 +414,17 @@ body.projection #section-projets, body.projection #section-suivi, body.projectio
 .tresorerie.niveau-orange { border-left-color: var(--attention); }
 .tresorerie.niveau-rouge { border-left-color: var(--alerte); }
 .tresorerie.niveau-rouge b:first-child { color: var(--alerte); }
+
+/* Objectif de creux */
+.objectif-creux { margin: 6px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--surface); font-size: 14px; border-left: 4px solid var(--attention); }
+.objectif-creux.atteint { border-left-color: var(--positif); }
+.objectif-creux small { color: var(--encre-2); }
+.legende i.trait-objectif { height: 0; width: 16px; border-radius: 0; vertical-align: 3px; border-top: 2px solid var(--positif); background: none; }
+
+/* Conseil du jour */
+.conseil { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 0; padding: 12px 12px 12px 14px; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)); font-size: 15px; line-height: 1.45; }
+.conseil::before { content: '💡'; }
+.conseil span { flex: 1; }
+.conseil-fermer { background: none; border: 0; font-size: 20px; line-height: 1; padding: 0 4px; color: var(--encre-2); min-height: 32px; }
+body.projection #conseil { display: none; }

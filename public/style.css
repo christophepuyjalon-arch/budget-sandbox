@@ -491,3 +491,11 @@ body.projection #conseil { display: none; }
 .menu-plus form { display: grid; gap: 8px; }
 .ligne-menu { text-align: left; background: var(--fond); border: 0; border-radius: 10px; padding: 14px; font-size: 17px; min-height: 52px; }
 .onglets button { min-width: 0; }
+
+/* Livret : mise à jour et fraîcheur */
+.livret-maj { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0 2px; }
+.livret-maj small { color: var(--encre-2); font-size: 13px; }
+.livret-maj small.attention, .livret small.attention { color: var(--attention); font-weight: 500; }
+.livret-maj button { width: auto; margin-top: 0; min-height: 40px; padding: 6px 12px; font-size: 14px; }
+.lien-plan { cursor: pointer; }
+#vue-releve #btn-maj-livret-releve { margin: 8px 0 6px; }

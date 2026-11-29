@@ -215,6 +215,10 @@ async function router(req, env) {
       if (!Number.isFinite(Number(c.solde))) return repondre({ erreur: 'Montant invalide.' }, 400);
       livret.solde = Math.round(Number(c.solde));
       livret.date = maintenant().slice(0, 10);
+      // Historique des saisies (une par jour au plus), pour le relevé et le graphique.
+      const hist = (ancien.historique || []).filter((h) => h.date !== livret.date);
+      hist.push({ date: livret.date, solde: livret.solde });
+      livret.historique = hist.sort((a, b) => a.date.localeCompare(b.date)).slice(-200);
     }
     if ('rentrees' in c) {
       livret.rentrees = (c.rentrees || []).filter((r) => /^\d{4}-\d{2}$/.test(r?.mois || '') && Number(r.montant) > 0).slice(0, 60)

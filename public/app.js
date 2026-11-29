@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 36;
+const VERSION_APP = 37;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -1061,6 +1061,7 @@ async function dessinerGraphiques() {
   const budgetMensuel = d.categories.filter((c) => c.type === 'fixe' || c.type === 'enveloppe').reduce((t, c) => t + c.budget, 0);
   dessinerAtterrissages(moisL);
   dessinerCreux(moisL);
+  dessinerGraphLivret(moisL);
 
   // 1. Dépenses par mois : budget du mois / autres dépenses / projets
   const parMois = Object.fromEntries(moisL.map((m) => [m, { budget: 0, autres: 0, projets: 0 }]));
@@ -1880,7 +1881,7 @@ function dessinerPageProjets() {
   $('livret').innerHTML = d.livret?.solde != null
     ? `<span class="livret-haut"><span>Livret projets</span><b>${fmt(d.livret.solde)}</b></span>
       <span class="livret-detail">Reste à dépenser sur les projets : ${fmt(plan.resteTotal)}${plan.rentreesTotal ? ` · rentrées prévues : +${fmt(plan.rentreesTotal)}` : ''}</span>
-      <small>Solde saisi le ${new Date(`${d.livret.date}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} · toucher pour le mettre à jour</small>`
+      <small class="${ageLivret() > 7 ? 'attention' : ''}">${texteAgeLivret()} · toucher pour le mettre à jour</small>`
     : `<span class="livret-haut"><span>Livret projets</span><b>?</b></span><small>Touche ici pour saisir le solde de ton livret projets.</small>`;
   // Résumé et plan
   $('plan-resume').innerHTML = resumePlan(plan) + (plan.enRetard.length ? `<br><small class="attention">${plan.enRetard.length} rentrée(s) prévue(s) d’un mois passé : versement faite ? Mets à jour le solde et supprime la ligne.</small>` : '');
@@ -1906,15 +1907,28 @@ function dessinerPageProjets() {
 }
 
 // Solde du livret
-$('livret').addEventListener('click', async () => {
+// Saisie du solde du livret (depuis Comptes ou Projets).
+async function saisirLivret() {
   const actuel = donnees?.livret?.solde != null ? (donnees.livret.solde / 100).toFixed(2).replace('.', ',') : '';
   const saisie = prompt('Solde actuel du livret projets (€) :', actuel);
   if (saisie === null || !saisie.trim()) return;
   const centimes = Math.round(Number(saisie.replace(/\s/g, '').replace(',', '.')) * 100);
   if (!Number.isFinite(centimes)) { alert('Montant invalide.'); return; }
-  try { await api('/api/livret', { method: 'PUT', body: JSON.stringify({ solde: centimes }) }); await charger({ garderHistorique: true }); dessinerPageProjets(); }
-  catch (e) { alert(e.message); }
-});
+  try {
+    await api('/api/livret', { method: 'PUT', body: JSON.stringify({ solde: centimes }) });
+    await charger({ garderHistorique: true });
+    if (!$('page-projets').hidden) dessinerPageProjets();
+    if (compteOuvert === 'livret') ouvrirReleve('livret');
+  } catch (e) { alert(e.message); }
+}
+$('livret').addEventListener('click', saisirLivret);
+// Âge de la dernière saisie, en jours (null si jamais saisi).
+const ageLivret = () => (donnees?.livret?.date ? Math.round((Date.parse(aujourdhui()) - Date.parse(donnees.livret.date)) / 86400000) : null);
+const texteAgeLivret = () => {
+  const n = ageLivret();
+  if (n == null) return 'jamais saisi';
+  return n === 0 ? 'saisi aujourd’hui' : n === 1 ? 'saisi hier' : `saisi il y a ${n} jours`;
+};
 $('resume-livret').addEventListener('click', () => afficherPage('projets'));
 
 // Rentrées prévues
@@ -2307,6 +2321,20 @@ $('btn-treso').addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
 });
 
+// ---------- graphique du livret (saisies) ----------
+function dessinerGraphLivret(moisL) {
+  const hist = (donnees.livret?.historique || []).filter((h) => h.date.slice(0, 7) >= moisL[0] && h.date.slice(0, 7) <= moisL[moisL.length - 1]);
+  $('bloc-graph-livret').hidden = hist.length < 2;
+  if (hist.length < 2) return;
+  const o = optionsCommunes();
+  o.plugins.tooltip.callbacks.title = (items) => dateCourteJ(hist[items[0].dataIndex].date);
+  graphique('g-livret', {
+    type: 'line',
+    data: { labels: hist.map((h) => dateCourteJ(h.date)), datasets: [{ label: 'Livret projets', data: hist.map((h) => h.solde / 100), borderColor: couleur('--serie-1'), borderWidth: 2, pointRadius: 4, tension: 0 }] },
+    options: o,
+  });
+}
+
 // ---------- objectif de creux ----------
 // Le creux du mois précédent (réel) et le prochain creux prévu, face à l'objectif.
 let creuxMoisDernier = null;
@@ -2345,6 +2373,11 @@ function conseilsPossibles() {
   }
   const { objectif } = seuils();
   if (prevision && objectif != null && prevision.bas.solde >= objectif) bravo.push(`Objectif de creux tenu ce mois-ci 🎉 Quand ce sera confirmé, tu pourras viser 500 € plus haut.`);
+  if ((d.livret || d.projets.some((p) => !p.archive)) && (ageLivret() == null || ageLivret() > 7)) {
+    conseils.unshift(ageLivret() == null
+      ? 'Le solde du livret projets n’a jamais été saisi : fais-le depuis la page Comptes, ça prend 10 secondes.'
+      : `Le solde du livret projets date de ${ageLivret()} jours : pense à le mettre à jour (page Comptes), ça prend 10 secondes.`);
+  }
   if (k.aClasser >= 5) conseils.push(`${k.aClasser} opérations attendent d’être classées. Deux minutes ce soir, et les chiffres seront justes.`);
   if (jourSemaine === 0) conseils.push('C’est dimanche : 10 minutes pour classer, regarder les anneaux et le message de trésorerie. Le rituel compte plus que la volonté.');
   if (k.jour <= 3) conseils.push(`Nouveau mois : prenez 20 minutes à deux pour lire la clôture ${deMois(decalerMois(d.mois, -1))} (en bas de l’écran) et décider de ce qui part au livret.`);
@@ -2545,9 +2578,12 @@ function dessinerComptes() {
   // Livret projets
   if (d.livret?.solde != null || d.projets.some((p) => !p.archive)) {
     const plan = planProjets(d);
+    const vieux = ageLivret() == null || ageLivret() > 7;
     html += `<section class="bloc-compte"><button class="compte-v principal" data-compte-v="livret">
         <span>Livret projets</span><b>${d.livret?.solde != null ? fmt(d.livret.solde) : '?'}</b></button>
-      <small class="compte-note">${resumePlan(plan)} ›</small></section>`;
+      <div class="livret-maj"><small class="${vieux ? 'attention' : ''}">${texteAgeLivret()}</small>
+        <button id="btn-maj-livret" class="${vieux ? 'principal' : 'secondaire'}">Mettre à jour le solde</button></div>
+      <small class="compte-note lien-plan">${resumePlan(plan)} ›</small></section>`;
   }
   // Compte réel (mois en cours seulement)
   const courants = d.comptes.filter((c) => !c.masque && c.type !== 'epargne');
@@ -2578,7 +2614,7 @@ function opsDuCompte(cle, d, k) {
 }
 function ouvrirReleve(cle) {
   const d = donnees, k = calcul;
-  if (cle === 'livret') { afficherPage('projets'); return; }
+  if (cle === 'livret') { ouvrirReleveLivret(); return; }
   if (cle === 'banque') { filtre = 'toutes'; afficherPage('operations'); return; }
   if (cle.startsWith('carte:')) { afficherPage('operations'); choisirFiltre(`k:${cle.slice(6)}`); return; }
   const tous = comptesVirtuels(d, k).flatMap((c) => [c, ...c.sous]);
@@ -2610,6 +2646,29 @@ function ouvrirReleve(cle) {
   $('vue-comptes').hidden = true;
   $('vue-releve').hidden = false;
 }
+function ouvrirReleveLivret() {
+  const d = donnees;
+  compteOuvert = 'livret';
+  const hist = [...(d.livret?.historique || (d.livret?.solde != null ? [{ date: d.livret.date, solde: d.livret.solde }] : []))];
+  $('releve-nom').textContent = 'Livret projets';
+  $('releve-solde').textContent = d.livret?.solde != null ? fmt(d.livret.solde) : '?';
+  $('releve-solde').className = '';
+  $('releve-mois').textContent = `${texteAgeLivret()} · saisi à la main`;
+  const lignes = hist.map((h, i) => ({ ...h, variation: i ? h.solde - hist[i - 1].solde : null })).reverse();
+  $('releve-lignes').innerHTML = `<button class="principal" id="btn-maj-livret-releve">Mettre à jour le solde</button>
+    <div class="ligne-releve entete-releve"><span></span><span></span><span>Variation</span><span>Solde</span></div>`
+    + lignes.map((l) => `<div class="ligne-releve"><span class="r-date">${dateCourteJ(l.date)}</span><span class="r-lib">Solde saisi</span>
+      <span class="r-montant ${l.variation > 0 ? 'positif' : ''}">${l.variation == null ? '' : fmtSigne(l.variation)}</span>
+      <span class="r-solde">${fmt(l.solde)}</span></div>`).join('')
+    + (lignes.length ? '' : '<p class="vide">Aucune saisie pour l’instant.</p>')
+    + '<button class="secondaire" id="btn-plan-releve">Voir le plan des projets ›</button>';
+  $('vue-comptes').hidden = true;
+  $('vue-releve').hidden = false;
+}
+$('releve-lignes').addEventListener('click', (e) => {
+  if (e.target.closest('#btn-maj-livret-releve')) saisirLivret();
+  if (e.target.closest('#btn-plan-releve')) afficherPage('projets');
+});
 function fermerReleve() {
   compteOuvert = null;
   $('vue-releve').hidden = true;
@@ -2621,7 +2680,10 @@ $('liste-comptes-virtuels').addEventListener('click', (e) => {
   ouvrirReleve(b.dataset.compteV);
   scrollTo(0, 0);
 });
-$('liste-comptes-virtuels').addEventListener('click', (e) => { if (e.target.closest('.compte-note') && e.target.closest('.bloc-compte')?.querySelector('[data-compte-v="livret"]')) afficherPage('projets'); });
+$('liste-comptes-virtuels').addEventListener('click', (e) => {
+  if (e.target.closest('#btn-maj-livret')) { saisirLivret(); return; }
+  if (e.target.closest('.lien-plan')) afficherPage('projets');
+});
 $('releve-retour').addEventListener('click', fermerReleve);
 $('releve-lignes').addEventListener('click', (e) => {
   const b = e.target.closest('[data-op]');

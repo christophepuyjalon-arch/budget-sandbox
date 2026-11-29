@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 38;
+const VERSION_APP = 39;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -2037,7 +2037,7 @@ const GUIDE = [
   ['🏦', 'Les comptes', 'Chaque budget est présenté comme un compte. Le 1er du mois, le compte <b>Quotidien</b> (courses, shopping) est rechargé avec son budget, puis il baisse à chaque achat. S’il passe <b class="negatif">en rouge</b>, le budget du mois est dépassé. Même principe pour les charges fixes.'],
   ['🧾', 'Le relevé', 'Touche un compte pour voir son relevé, comme à la banque : chaque dépense, et le solde après chacune. Touche une opération pour la classer ou la commenter.'],
   ['📉', 'Le pilotage', 'L’onglet <b>Pilotage</b> montre le rythme de chaque poste (le trait noir : où on devrait en être aujourd’hui) et la prévision du solde du compte joint : les cartes sont débitées vers le 4, et le <b>point bas</b> dit si le compte risque le découvert.'],
-  ['🧳', 'Les projets', 'Les grosses dépenses prévues (vacances, cadeaux de Noël, impôts…) ont leur propre budget, financé par le <b>livret projets</b> : elles ne comptent pas dans le quotidien. Sur la page Comptes, la ligne « Livret projets » dit si tout est financé, ou quand il manquera de l’argent. L’onglet <b>Projets</b> montre le plan mois par mois.'],
+  ['🧳', 'Les projets', 'Les grosses dépenses prévues (vacances, cadeaux de Noël, impôts…) ont leur propre budget, financé par le <b>livret projets</b> : elles ne comptent pas dans le quotidien. Sur la page Comptes, chaque projet a son solde (budget moins dépensé), et la ligne « Couverture des projets » compare au livret réel : marge, ou ce qui manque. L’onglet <b>Projets</b> montre le plan mois par mois.'],
   ['🏷️', 'Classer une opération', 'Onglet <b>Opérations</b>, puis « À classer ». Touche une opération et choisis sa catégorie, ou le projet auquel elle appartient (une dépense du voyage en Italie, par exemple). Coche « Faire de même… » pour que l’app s’en souvienne.'],
   ['✅', 'C’est tout !', 'Les montants des budgets et des projets, ainsi que les réglages, sont gérés par l’administrateur. Pour revoir ce guide : le bouton <b>?</b> en haut de la page Comptes.'],
 ];
@@ -2575,24 +2575,35 @@ function dessinerComptes() {
       ${c.sous.map((s) => ligneCompte(s, false)).join('')}
       ${i === 0 && d.mois === moisCourant() && k.joursRestants > 1 && c.solde > 0 ? `<small class="compte-note">soit ${fmt(c.solde / k.joursRestants)} par jour jusqu’à la fin du mois</small>` : ''}
     </section>`).join('');
-  // Livret projets
-  if (d.livret?.solde != null || d.projets.some((p) => !p.archive)) {
-    const plan = planProjets(d);
-    const vieux = ageLivret() == null || ageLivret() > 7;
-    html += `<section class="bloc-compte"><button class="compte-v principal" data-compte-v="livret">
-        <span>Livret projets</span><b>${d.livret?.solde != null ? fmt(d.livret.solde) : '?'}</b></button>
-      <div class="livret-maj"><small class="${vieux ? 'attention' : ''}">${texteAgeLivret()}</small>
-        <button id="btn-maj-livret" class="${vieux ? 'principal' : 'secondaire'}">Mettre à jour le solde</button></div>
-      ${sousComptesProjets(d).map((c) => ligneCompte(c, false)).join('')}
-      <small class="compte-note lien-plan">${resumePlan(plan)} ›</small></section>`;
+  // Projets : compte virtuel (budget − dépensé), comme Quotidien et Charges fixes.
+  const sousProjets = sousComptesProjets(d);
+  if (sousProjets.length) {
+    const total = sousProjets.reduce((t, c) => t + c.solde, 0);
+    html += `<section class="bloc-compte">${ligneCompte({ cle: 'projets', nom: 'Projets', solde: total }, true)}
+      ${sousProjets.map((c) => ligneCompte(c, false)).join('')}</section>`;
   }
-  // Compte réel (mois en cours seulement)
+  // À la banque (mois en cours) : compte joint, cartes, disponible, puis le livret réel
+  // (saisi à la main) et la couverture des projets.
   const courants = d.comptes.filter((c) => !c.masque && c.type !== 'epargne');
-  if (d.mois === moisCourant() && courants.length) {
+  const avecLivret = d.livret?.solde != null || d.projets.some((p) => !p.archive);
+  if (d.mois === moisCourant() && (courants.length || avecLivret)) {
+    let livret = '';
+    if (avecLivret) {
+      const vieux = ageLivret() == null || ageLivret() > 7;
+      const reserve = sousProjets.reduce((t, c) => t + Math.max(c.solde, 0), 0);
+      const marge = d.livret?.solde != null ? d.livret.solde - reserve : null;
+      livret = `<button class="compte-v principal" data-compte-v="livret"><span>Livret projets</span><b>${d.livret?.solde != null ? fmt(d.livret.solde) : '?'}</b></button>
+        <div class="livret-maj"><small class="${vieux ? 'attention' : ''}">${texteAgeLivret()}</small>
+          <button id="btn-maj-livret" class="${vieux ? 'principal' : 'secondaire'}">Mettre à jour le solde</button></div>
+        <button class="compte-v total-reel lien-plan"><span>Couverture des projets</span>
+          <b class="${marge == null ? '' : marge < 0 ? 'negatif' : 'positif'}">${marge == null ? '?' : marge < 0 ? `il manque ${fmt(-marge)}` : `marge ${fmt(marge)}`}</b></button>
+        <small class="compte-note lien-plan">${resumePlan(planProjets(d))} ›</small>`;
+    }
     html += `<section class="bloc-compte reel"><span class="etiquette-reel">À la banque</span>
       ${courants.map((c) => `<button class="compte-v principal" data-compte-v="banque"><span>${echapper(c.nom)}</span><b class="${c.solde < 0 ? 'negatif' : ''}">${c.solde == null ? '–' : fmt(c.solde)}</b></button>`).join('')}
       ${Object.entries(k.encoursParCarte).filter(([, v]) => v).map(([carte, v]) => `<button class="compte-v" data-compte-v="carte:${echapper(carte)}"><span>${echapper(nomCarte(d, carte))} · à débiter</span><b>−${fmt(v)}</b></button>`).join('')}
       ${k.encours ? `<div class="compte-v total-reel"><span>Disponible</span><b class="${k.courant - k.encours < 0 ? 'negatif' : ''}">${fmt(k.courant - k.encours)}</b></div>` : ''}
+      ${livret}
     </section>`;
   }
   $('liste-comptes-virtuels').innerHTML = html;
@@ -2617,7 +2628,7 @@ function ouvrirReleve(cle) {
   const d = donnees, k = calcul;
   if (cle === 'livret') { ouvrirReleveLivret(); return; }
   if (cle.startsWith('p:')) { ouvrirReleveProjet(cle.slice(2)); return; }
-  if (cle === 'non-affecte') { ouvrirReleveLivret(); return; }
+  if (cle === 'projets') { ouvrirReleveProjet('*'); return; }
   if (cle === 'banque') { filtre = 'toutes'; afficherPage('operations'); return; }
   if (cle.startsWith('carte:')) { afficherPage('operations'); choisirFiltre(`k:${cle.slice(6)}`); return; }
   const tous = comptesVirtuels(d, k).flatMap((c) => [c, ...c.sous]);
@@ -2653,36 +2664,37 @@ function ouvrirReleve(cle) {
 // puis ce qui n'est affecté à aucun projet (solde du livret − soldes des projets).
 function sousComptesProjets(d) {
   const projets = d.projets.filter((p) => !p.archive).sort((a, b) => a.debut.localeCompare(b.debut));
-  const l = projets.map((p) => ({ cle: `p:${p.id}`, nom: p.nom, solde: p.budget - p.depense, budget: p.budget }));
-  if (d.livret?.solde != null && projets.length) {
-    const affecte = l.reduce((t, c) => t + Math.max(c.solde, 0), 0);
-    l.push({ cle: 'non-affecte', nom: 'Non affecté', solde: d.livret.solde - affecte, budget: 0 });
-  }
-  return l;
+  return projets.map((p) => ({ cle: `p:${p.id}`, nom: p.nom, solde: p.budget - p.depense, budget: p.budget }));
 }
 
 // Relevé d'un projet (sur tout l'historique) : budget, puis chaque dépense avec le solde après.
 async function ouvrirReleveProjet(id) {
   const d = donnees;
-  const p = d.projets.find((x) => x.id === id);
-  if (!p) return;
-  compteOuvert = `p:${id}`;
+  // « * » : tous les projets en cours ou à venir, réunis.
+  const actifs = d.projets.filter((x) => !x.archive);
+  const p = id === '*'
+    ? { nom: 'Projets', budget: actifs.reduce((t, x) => t + x.budget, 0), depense: actifs.reduce((t, x) => t + x.depense, 0),
+        debut: actifs.reduce((m, x) => (x.debut < m ? x.debut : m), '9999-12'), fin: actifs.reduce((m, x) => (x.fin > m ? x.fin : m), '0000-00') }
+    : d.projets.find((x) => x.id === id);
+  if (!p || (id === '*' && !actifs.length)) return;
+  compteOuvert = id === '*' ? 'projets' : `p:${id}`;
   try { await chargerHistorique(); } catch { /* hors ligne : liste vide */ }
-  const ops = (historique ? opsHistorique() : []).filter((o) => o.projet === id).sort((a, b) => a.date.localeCompare(b.date));
+  const ids = new Set(id === '*' ? actifs.map((x) => x.id) : [id]);
+  const ops = (historique ? opsHistorique() : []).filter((o) => ids.has(o.projet)).sort((a, b) => a.date.localeCompare(b.date));
   let solde = p.budget;
   opsAffichees.clear();
   const lignes = ops.map((o) => { solde += o.montant; opsAffichees.set(o.id, o); return { o, solde }; });
   $('releve-nom').textContent = p.nom;
   $('releve-solde').textContent = fmt(p.budget - p.depense);
   $('releve-solde').className = p.budget - p.depense < 0 ? 'negatif' : '';
-  $('releve-mois').textContent = `Projet · ${periode(p)} · budget ${fmt(p.budget)}`;
+  $('releve-mois').textContent = `${id === '*' ? `${actifs.length} projets` : 'Projet'} · ${periode(p)} · budget ${fmt(p.budget)}`;
   $('releve-lignes').innerHTML = `<div class="ligne-releve entete-releve"><span></span><span></span><span>Montant</span><span>Solde</span></div>`
     + [...lignes].reverse().map(({ o, solde: s }) => `<button class="ligne-releve" data-op="${echapper(o.id)}">
       <span class="r-date">${dateCourteJ(o.date)}</span>
-      <span class="r-lib">${echapper(o.libelle)}${o.commentaire ? `<small class="r-note">${echapper(o.commentaire)}</small>` : ''}</span>
+      <span class="r-lib">${echapper(o.libelle)}${id === '*' ? `<small>${echapper(o.projetNom || '')}</small>` : ''}${o.commentaire ? `<small class="r-note">${echapper(o.commentaire)}</small>` : ''}</span>
       <span class="r-montant ${o.montant > 0 ? 'positif' : ''}">${fmtSigne(o.montant)}</span>
       <span class="r-solde ${s < 0 ? 'negatif' : ''}">${fmt(s)}</span></button>`).join('')
-    + `<div class="ligne-releve depart"><span class="r-date">${moisCourtNom(p.debut)}</span><span class="r-lib">Budget du projet</span>
+    + `<div class="ligne-releve depart"><span class="r-date">${moisCourtNom(p.debut)}</span><span class="r-lib">${id === '*' ? 'Budgets des projets' : 'Budget du projet'}</span>
       <span class="r-montant positif">+${fmt(p.budget)}</span><span class="r-solde">${fmt(p.budget)}</span></div>`
     + (lignes.length ? '' : '<p class="vide">Aucune dépense rattachée pour l’instant. Rattache une dépense depuis sa fiche (champ Projet).</p>')
     + '<button class="secondaire" id="btn-plan-releve">Voir le plan des projets ›</button>';

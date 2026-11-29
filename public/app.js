@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 39;
+const VERSION_APP = 40;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -2560,7 +2560,27 @@ function comptesVirtuels(d, k) {
   quotidien.solde = quotidien.sous.reduce((t, c) => t + c.solde, 0);
   const chargesFixes = { cle: 'fixes', nom: 'Charges fixes', budget: fixes.reduce((t, c) => t + c.budget, 0), sous: sous(fixes) };
   chargesFixes.solde = chargesFixes.sous.reduce((t, c) => t + c.solde, 0);
-  return [quotidien, chargesFixes].filter((c) => c.budget || c.sous.length);
+  const pm = projetsDuMois(d, k);
+  const projets = { cle: 'projets-mois', nom: 'Projets', budget: pm.reduce((t, c) => t + c.budget, 0), sous: pm, depart: 'Prévu' };
+  projets.solde = pm.reduce((t, c) => t + c.solde, 0);
+  return [quotidien, chargesFixes, projets].filter((c) => c.budget || c.sous.length);
+}
+// Projets, vus comme des comptes mensuels : chacun est « rechargé » de ce qu'il prévoit de dépenser
+// ce mois-ci (échéancier, sinon budget réparti à parts égales sur ses mois), puis débité de ses
+// dépenses du mois.
+function prevuProjetMois(p, m) {
+  if (p.echeancier?.length) return p.echeancier.filter((e) => e.mois === m).reduce((t, e) => t + e.montant, 0);
+  if (m < p.debut || m > p.fin) return 0;
+  let n = 0;
+  for (let x = p.debut; x <= p.fin && n < 60; x = decalerMois(x, 1)) n++;
+  return Math.round(p.budget / Math.max(n, 1));
+}
+function projetsDuMois(d, k) {
+  return d.projets.map((p) => {
+    const prevu = p.archive ? 0 : prevuProjetMois(p, d.mois);
+    const depense = -k.ops.filter((o) => o.projet === p.id).reduce((t, o) => t + o.montant, 0);
+    return { cle: `pm:${p.id}`, nom: p.nom, budget: prevu, solde: prevu - depense, depart: `Prévu en ${moisNom(d.mois)}` };
+  }).filter((c) => c.budget || c.solde);
 }
 function ligneCompte(c, principal) {
   return `<button class="compte-v ${principal ? 'principal' : ''}" data-compte-v="${echapper(c.cle)}">
@@ -2574,14 +2594,10 @@ function dessinerComptes() {
       ${ligneCompte(c, true)}
       ${c.sous.map((s) => ligneCompte(s, false)).join('')}
       ${i === 0 && d.mois === moisCourant() && k.joursRestants > 1 && c.solde > 0 ? `<small class="compte-note">soit ${fmt(c.solde / k.joursRestants)} par jour jusqu’à la fin du mois</small>` : ''}
+      ${c.cle === 'projets-mois' ? `<small class="compte-note lien-plan">Prévu ce mois-ci · reste sur l’ensemble des projets : ${fmt(sousComptesProjets(d).reduce((t, x) => t + x.solde, 0))} ›</small>` : ''}
     </section>`).join('');
-  // Projets : compte virtuel (budget − dépensé), comme Quotidien et Charges fixes.
+  // Pour la couverture du livret : ce qui reste à dépenser sur l'ensemble des projets.
   const sousProjets = sousComptesProjets(d);
-  if (sousProjets.length) {
-    const total = sousProjets.reduce((t, c) => t + c.solde, 0);
-    html += `<section class="bloc-compte">${ligneCompte({ cle: 'projets', nom: 'Projets', solde: total }, true)}
-      ${sousProjets.map((c) => ligneCompte(c, false)).join('')}</section>`;
-  }
   // À la banque (mois en cours) : compte joint, cartes, disponible, puis le livret réel
   // (saisi à la main) et la couverture des projets.
   const courants = d.comptes.filter((c) => !c.masque && c.type !== 'epargne');
@@ -2622,6 +2638,8 @@ function opsDuCompte(cle, d, k) {
   if (cle === 'fixes') return k.ops.filter((o) => dans(o) && o.cat && types[o.cat] === 'fixe');
   if (cle === 'aclasser') return k.ops.filter((o) => dans(o) && !o.cat);
   if (cle.startsWith('c:')) return k.ops.filter((o) => dans(o) && o.cat === cle.slice(2));
+  if (cle === 'projets-mois') return k.ops.filter((o) => o.projet && !o.epargne);
+  if (cle.startsWith('pm:')) return k.ops.filter((o) => o.projet === cle.slice(3));
   return [];
 }
 function ouvrirReleve(cle) {
@@ -2648,7 +2666,7 @@ function ouvrirReleve(cle) {
   $('releve-solde').textContent = fmt(compte.solde);
   $('releve-solde').className = compte.solde < 0 ? 'negatif' : '';
   $('releve-mois').textContent = nomMois(d.mois);
-  const debut = compte.budget ? `<div class="ligne-releve depart"><span class="r-date">1er</span><span class="r-lib">Budget ${deMois(d.mois)}</span>
+  const debut = compte.budget ? `<div class="ligne-releve depart"><span class="r-date">1er</span><span class="r-lib">${compte.depart ? (compte.depart === 'Prévu' ? `Prévu ${deMois(d.mois)}` : compte.depart) : `Budget ${deMois(d.mois)}`}</span>
       <span class="r-montant positif">+${fmt(compte.budget)}</span><span class="r-solde">${fmt(compte.budget)}</span></div>` : '';
   $('releve-lignes').innerHTML = `<div class="ligne-releve entete-releve"><span></span><span></span><span>Montant</span><span>Solde</span></div>`
     + [...lignes].reverse().map(({ o, solde: s }) => `<button class="ligne-releve" data-op="${echapper(o.id)}">
@@ -2656,7 +2674,9 @@ function ouvrirReleve(cle) {
       <span class="r-lib">${echapper(o.libelle)}${o.statut === 'AVNR' ? ' <small>à débiter</small>' : ''}${cle === 'quotidien' || cle === 'fixes' ? `<small>${echapper(o.cat ? nomCategorie(d, o.cat) : 'À classer')}</small>` : ''}${o.commentaire ? `<small class="r-note">${echapper(o.commentaire)}</small>` : ''}</span>
       <span class="r-montant ${o.montant > 0 ? 'positif' : ''}">${fmtSigne(o.montant)}</span>
       <span class="r-solde ${s < 0 ? 'negatif' : ''}">${fmt(s)}</span></button>`).join('')
-    + debut + (lignes.length ? '' : '<p class="vide">Aucune opération ce mois-ci.</p>');
+    + debut + (lignes.length ? '' : '<p class="vide">Aucune opération ce mois-ci.</p>')
+    + (cle.startsWith('pm:') ? `<button class="secondaire" data-projet-entier="${echapper(cle.slice(3))}">Tout le projet (depuis le début) ›</button>` : '')
+    + (cle === 'projets-mois' ? '<button class="secondaire" id="btn-plan-releve">Tous les projets et le plan ›</button>' : '');
   $('vue-comptes').hidden = true;
   $('vue-releve').hidden = false;
 }
@@ -2722,6 +2742,8 @@ function ouvrirReleveLivret() {
   $('vue-releve').hidden = false;
 }
 $('releve-lignes').addEventListener('click', (e) => {
+  const pe = e.target.closest('[data-projet-entier]');
+  if (pe) { ouvrirReleveProjet(pe.dataset.projetEntier); return; }
   if (e.target.closest('#btn-maj-livret-releve')) saisirLivret();
   if (e.target.closest('#btn-plan-releve')) afficherPage('projets');
 });

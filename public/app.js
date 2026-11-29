@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 34;
+const VERSION_APP = 35;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -300,7 +300,11 @@ function dessinerAccueil(d, k) {
   const fixesBudget = fixes.reduce((t, c) => t + c.budget, 0);
   const fixesPasses = fixes.reduce((t, c) => t + Math.max(c.depense, 0), 0);
   const fixesAVenir = fixes.reduce((t, c) => t + Math.max(c.budget - c.depense, 0), 0);
-  const libre = reste - fixesAVenir;   // les « à classer » en sont déjà déduits
+  const fixesDepasses = fixes.reduce((t, c) => t + Math.max(c.depense - c.budget, 0), 0);
+  // Le quotidien ne dépend que des enveloppes (dépenses courantes), moins les opérations pas encore
+  // classées. Un dépassement de charge fixe est affiché sur la ligne des charges fixes, pas ici.
+  const libre = k.cats.filter((c) => c.type === 'enveloppe').reduce((t, c) => t + c.budget - c.depense, 0)
+    - Math.max(k.depenseAClasser || 0, 0);
   const noms = k.cats.filter((c) => c.type === 'enveloppe').map((c) => c.nom.toLowerCase());
   const liste = noms.length > 1 ? `${noms.slice(0, -1).join(', ')}, ${noms[noms.length - 1]}` : noms[0] || '';
   const depasse = libre < 0;
@@ -312,7 +316,8 @@ function dessinerAccueil(d, k) {
   $('reste-detail').textContent = [liste, aClasser ? `dont ${fmt(aClasser)} à classer` : ''].filter(Boolean).join(' · ');
   const lignes = [];
   if (depasse && k.enCours && !k.titre) lignes.push('Chaque dépense d’ici la fin du mois creuse le dépassement.');
-  if (fixesBudget) lignes.push(`Charges fixes : ${fmt(fixesPasses)} passées sur ${fmt(fixesBudget)}${fixesAVenir ? ` · ${fmt(fixesAVenir)} encore à venir` : ' ✓'}`);
+  if (fixesBudget) lignes.push(`Charges fixes : ${fmt(fixesPasses)} passées sur ${fmt(fixesBudget)}${fixesAVenir ? ` · ${fmt(fixesAVenir)} encore à venir` : ''}`
+    + `${fixesDepasses ? ` · dépassées de ${fmt(fixesDepasses)} (${fixes.filter((c) => c.depense > c.budget).map((c) => c.nom).join(', ')})` : fixesAVenir ? '' : ' ✓'}`);
   lignes.push(`Budget du mois : ${fmt(k.totalDepense)} dépensés sur ${fmt(k.totalBudget)}${k.enCours && !k.titre ? ` · jour ${k.jour}/${k.nbJours}` : ''}${k.titre ? ' · projection au rythme habituel' : ''}`);
   $('par-jour').innerHTML = lignes.map((l) => `<span>${echapper(l)}</span>`).join('');
   $('par-jour').classList.remove('negatif');

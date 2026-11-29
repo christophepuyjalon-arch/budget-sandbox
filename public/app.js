@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 33;
+const VERSION_APP = 34;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -587,7 +587,9 @@ function ouvrirFiche(o) {
   $('fiche-regle').hidden = true;
   $('fiche-motif').value = motifPropose(o);
   $('fiche-note').value = o.commentaire || '';
+  $('fiche-tag-nouveau').value = '';
   dessinerTagsFiche();
+  if (!historique) chargerHistorique().then(majSuggestionsTags).catch(() => {});
   $('fiche-montant-seul').checked = false;
   $('fiche-montant-seul-texte').textContent = `Seulement pour ce montant (${fmt(Math.abs(o.montant))})`;
   majFicheRecurrente();
@@ -2371,9 +2373,22 @@ function dessinerTagsFiche() {
   $('fiche-tags').innerHTML = propres.map((t) => `<button type="button" data-retirer-tag="${echapper(t)}" aria-label="Retirer ${echapper(t)}">${echapper(t)} ×</button>`).join('')
     + duCommentaire.map((t) => `<span class="tag-commentaire" title="Vient du commentaire">${echapper(t)}</span>`).join('')
     || '<span class="discret-texte">Aucun tag.</span>';
-  const suggestions = tousLesTags().filter((t) => !propres.includes(t)).slice(0, 8);
-  $('fiche-tags-suggestions').innerHTML = suggestions.map((t) => `<button type="button" data-ajouter-tag="${echapper(t)}">+ ${echapper(t)}</button>`).join('');
+  majSuggestionsTags();
 }
+// Suggestions : tags déjà utilisés, filtrés par ce qui est en cours de saisie ; même liste pour
+// l'autocomplétion du téléphone (datalist).
+function majSuggestionsTags() {
+  const tous = tousLesTags();
+  $('tags-connus').innerHTML = tous.map((t) => `<option value="${echapper(t)}"></option>`).join('');
+  if (!ficheOp) return;
+  const propres = String(ficheOp.tags || '').split(' ').filter(Boolean);
+  const saisie = nettoyerTag($('fiche-tag-nouveau').value).slice(1);
+  const suggestions = tous.filter((t) => !propres.includes(t) && (!saisie || t.slice(1).includes(saisie))).slice(0, 8);
+  $('fiche-tags-suggestions').innerHTML = suggestions.map((t) => `<button type="button" data-ajouter-tag="${echapper(t)}">+ ${echapper(t)}</button>`).join('')
+    || (saisie ? `<span class="discret-texte">Nouveau tag : #${echapper(saisie)}</span>` : '');
+}
+$('fiche-tag-nouveau').addEventListener('input', majSuggestionsTags);
+$('tag-periode-nom').addEventListener('focus', majSuggestionsTags);
 async function enregistrerTagsFiche(liste) {
   const o = ficheOp;
   o.tags = liste.join(' ');
@@ -2399,7 +2414,9 @@ $('fiche-tags').addEventListener('click', (e) => {
 });
 $('fiche-tags-suggestions').addEventListener('click', (e) => {
   const b = e.target.closest('[data-ajouter-tag]');
-  if (b) enregistrerTagsFiche([...new Set([...tagsPropres(), b.dataset.ajouterTag])]);
+  if (!b) return;
+  $('fiche-tag-nouveau').value = '';
+  enregistrerTagsFiche([...new Set([...tagsPropres(), b.dataset.ajouterTag])]);
 });
 
 // Totaux par tag (12 mois), avec la répartition par catégorie.

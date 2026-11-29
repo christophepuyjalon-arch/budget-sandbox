@@ -266,7 +266,7 @@
     <details class="taguer-periode">
       <summary>Taguer une période</summary>
       <form id="form-tag-periode">
-        <label for="tag-periode-nom">Tag</label><input id="tag-periode-nom" required placeholder="#paris" autocapitalize="none">
+        <label for="tag-periode-nom">Tag</label><input id="tag-periode-nom" required placeholder="#paris" autocapitalize="none" autocomplete="off" list="tags-connus">
         <div class="deux">
           <div><label for="tag-periode-du">Du</label><input id="tag-periode-du" type="date" required></div>
           <div><label for="tag-periode-au">Au</label><input id="tag-periode-au" type="date" required></div>
@@ -419,7 +419,7 @@
       <div id="fiche-tags" class="puces petites"></div>
       <div class="ligne-form">
         <label for="fiche-tag-nouveau" class="masque-visuel">Nouveau tag</label>
-        <input id="fiche-tag-nouveau" placeholder="#paris" autocomplete="off" autocapitalize="none">
+        <input id="fiche-tag-nouveau" placeholder="#paris" autocomplete="off" autocapitalize="none" list="tags-connus">
         <button type="button" id="btn-fiche-tag" class="secondaire">Ajouter</button>
       </div>
       <div id="fiche-tags-suggestions" class="puces petites suggestions"></div>
@@ -533,6 +533,8 @@
     <button value="fermer" class="secondaire">Fermer</button>
   </form>
 </dialog>
+
+<datalist id="tags-connus"></datalist>
 
 <!-- ===== Guide rapide ===== -->
 <dialog id="dlg-guide" class="fiche guide">

@@ -451,3 +451,43 @@ body.projection #conseil { display: none; }
 .periode-graph .navmois { margin-bottom: 2px; }
 .periode-graph .navmois h2 { font-size: 19px; }
 .periode-graph .filtres { justify-content: center; margin: 0; }
+
+/* Page Comptes */
+.mois-courant-btn { display: block; margin: -4px auto 10px; border: 1px solid var(--filet); background: var(--surface); border-radius: 999px; padding: 4px 14px; font-size: 14px; min-height: 36px; }
+.comptes-virtuels { display: grid; gap: 12px; }
+.bloc-compte { background: var(--surface); border-radius: 12px; padding: 4px 14px 8px; }
+.compte-v { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--filet); padding: 10px 0 10px 16px; text-align: left; font-size: 16px; color: var(--encre-2); }
+.compte-v b { font-variant-numeric: tabular-nums; font-weight: 500; color: var(--encre); white-space: nowrap; }
+.compte-v b.negatif { color: var(--alerte); }
+.compte-v.principal { padding-left: 0; font-family: var(--titre); font-weight: 600; font-size: 20px; color: var(--encre); }
+.compte-v.principal b { font-size: 24px; font-weight: 600; }
+.bloc-compte > .compte-v:last-of-type { border-bottom: 0; }
+.compte-note { display: block; color: var(--encre-2); font-size: 13px; padding: 2px 0 4px; }
+.bloc-compte.reel { background: none; border: 1px solid var(--filet); }
+.etiquette-reel { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--encre-2); padding-top: 8px; }
+.total-reel { border-top: 1px solid var(--filet); border-bottom: 0; padding-left: 0; color: var(--encre); font-weight: 500; }
+#page-comptes .a-classer { margin-top: 12px; }
+
+/* Relevé */
+.retour { background: none; border: 0; color: var(--accent); font-size: 16px; padding: 6px 0; min-height: 40px; }
+.releve-tete { display: grid; grid-template-columns: 1fr auto; align-items: baseline; border-bottom: 2px solid var(--encre); padding-bottom: 6px; margin-bottom: 4px; }
+.releve-tete h2 { font-size: 26px; }
+.releve-tete b { font-family: var(--titre); font-weight: 600; font-size: 30px; font-variant-numeric: tabular-nums; }
+.releve-tete b.negatif { color: var(--alerte); }
+.releve-tete small { grid-column: 1 / -1; color: var(--encre-2); }
+.releve-tete small::first-letter { text-transform: uppercase; }
+.ligne-releve { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--filet); padding: 9px 0; font-size: 15px; }
+.ligne-releve .r-date { color: var(--encre-2); font-size: 13px; }
+.ligne-releve .r-lib { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ligne-releve .r-lib small { display: block; color: var(--encre-2); font-size: 12px; }
+.ligne-releve .r-lib small.r-note { font-style: italic; color: var(--encre); }
+.ligne-releve .r-montant, .ligne-releve .r-solde { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.ligne-releve .r-solde { min-width: 84px; color: var(--encre-2); }
+.ligne-releve .r-solde.negatif { color: var(--alerte); }
+.entete-releve { font-size: 12px; color: var(--encre-2); padding: 4px 0; }
+.ligne-releve.depart { font-weight: 500; }
+
+/* Menu « Plus » */
+.menu-plus form { display: grid; gap: 8px; }
+.ligne-menu { text-align: left; background: var(--fond); border: 0; border-radius: 10px; padding: 14px; font-size: 17px; min-height: 52px; }
+.onglets button { min-width: 0; }

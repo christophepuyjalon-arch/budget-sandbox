@@ -63,9 +63,10 @@
 <main id="app" hidden>
 
 <!-- ===== Aujourd'hui ===== -->
-<div id="page-accueil" class="page">
+<!-- ===== Comptes (page d'ouverture) ===== -->
+<div id="page-comptes" class="page">
   <header class="entete">
-    <h1>Budget</h1>
+    <h1>Comptes</h1>
     <span class="boutons-entete">
     <button id="btn-guide" class="discret aide" aria-label="Guide rapide">?</button>
     <button id="btn-sync" class="discret" aria-label="Synchroniser">
@@ -76,11 +77,45 @@
   <p id="statut" class="statut" aria-live="polite"></p>
   <div id="alertes"></div>
 
+  <div id="vue-comptes">
   <div class="navmois">
     <button class="fleche mois-prec" aria-label="Mois précédent">‹</button>
     <h2 class="mois-nom">–</h2>
     <button class="fleche mois-suiv" aria-label="Mois suivant">›</button>
   </div>
+  <button class="mois-courant-btn" hidden>Revenir au mois en cours</button>
+
+    <div id="liste-comptes-virtuels" class="comptes-virtuels"></div>
+    <button id="comptes-a-classer" class="a-classer" hidden></button>
+    <div id="conseil" class="conseil" hidden role="note">
+      <span id="conseil-texte"></span>
+      <button id="conseil-fermer" class="conseil-fermer" aria-label="Masquer le conseil pour aujourd’hui">×</button>
+    </div>
+  </div>
+
+  <div id="vue-releve" hidden>
+    <button id="releve-retour" class="retour">‹ Comptes</button>
+    <div class="releve-tete">
+      <h2 id="releve-nom"></h2>
+      <b id="releve-solde"></b>
+      <small id="releve-mois"></small>
+    </div>
+    <div id="releve-lignes" class="releve"></div>
+  </div>
+</div>
+
+<!-- ===== Pilotage ===== -->
+<div id="page-accueil" class="page" hidden>
+  <header class="entete">
+    <h1>Pilotage</h1>
+  </header>
+
+  <div class="navmois">
+    <button class="fleche mois-prec" aria-label="Mois précédent">‹</button>
+    <h2 class="mois-nom">–</h2>
+    <button class="fleche mois-suiv" aria-label="Mois suivant">›</button>
+  </div>
+  <button class="mois-courant-btn" hidden>Revenir au mois en cours</button>
 
   <div id="curseur" class="curseur" hidden>
     <button id="cur-prec" class="fleche" aria-label="Semaine précédente">‹</button>
@@ -105,10 +140,6 @@
     <div id="anneaux" class="anneaux"></div>
   </section>
 
-  <div id="conseil" class="conseil" hidden role="note">
-    <span id="conseil-texte"></span>
-    <button id="conseil-fermer" class="conseil-fermer" aria-label="Masquer le conseil pour aujourd’hui">×</button>
-  </div>
 
   <section aria-label="Prévision du solde" id="section-prevision" hidden>
     <h3 class="titre-section">Prévision du solde</h3>
@@ -177,6 +208,7 @@
     <h2 class="mois-nom">–</h2>
     <button class="fleche mois-suiv" aria-label="Mois suivant">›</button>
   </div>
+  <button class="mois-courant-btn" hidden>Revenir au mois en cours</button>
   <div class="bilan">
     <div><span class="etiquette">Entrées</span><b id="entrees" class="positif">–</b></div>
     <div><span class="etiquette">Sorties</span><b id="sorties">–</b></div>
@@ -546,26 +578,36 @@
   </div>
 </dialog>
 
+<!-- ===== Menu « Plus » ===== -->
+<dialog id="dlg-plus" class="fiche menu-plus">
+  <form method="dialog">
+    <button value="graphiques" class="ligne-menu">📊 Graphiques</button>
+    <button value="reglages" class="ligne-menu">⚙️ Réglages</button>
+    <button value="guide" class="ligne-menu">❔ Guide rapide</button>
+    <button value="" class="secondaire">Fermer</button>
+  </form>
+</dialog>
+
 <nav class="onglets" aria-label="Navigation">
-  <button data-page="accueil" class="actif">
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 8 8" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>
-    Aujourd’hui
+  <button data-page="comptes" class="actif">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Comptes
   </button>
   <button data-page="operations">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
     Opérations
   </button>
+  <button data-page="accueil">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 8 8" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>
+    Pilotage
+  </button>
   <button data-page="projets">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8h16v11H4zM9 8V5h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
     Projets
   </button>
-  <button data-page="graphiques">
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 20V11M10 20V5M15 20v-7M20 20V9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-    Graphiques
-  </button>
-  <button data-page="reglages">
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-    Réglages
+  <button data-page="plus">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>
+    Plus
   </button>
 </nav>
 </main>

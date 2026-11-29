@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 35;
+const VERSION_APP = 36;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -284,6 +284,8 @@ function dessiner() {
   dessinerAccueil(d, calcul);
   dessinerOperations(d, calcul);
   $('section-prevision').hidden = d.mois !== moisCourant() || !d.comptes.length;
+  document.querySelectorAll('.mois-courant-btn').forEach((b) => { b.hidden = d.mois === moisCourant(); });
+  dessinerComptes();
   majConseil();
   if (!$('page-projets').hidden) dessinerPageProjets();
   if (d.mois !== moisCourant()) majLigneAtterrissage();
@@ -658,12 +660,21 @@ $('fiche').addEventListener('close', async () => {
 
 // ---------- navigation ----------
 document.querySelectorAll('.onglets button').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.page === 'plus') { $('dlg-plus').showModal(); return; }
   if (b.dataset.page === 'operations') filtre = 'toutes';
+  if (b.dataset.page === 'comptes') fermerReleve();
   afficherPage(b.dataset.page);
 }));
+$('dlg-plus').addEventListener('close', () => {
+  const v = $('dlg-plus').returnValue;
+  if (v === 'guide') ouvrirGuide();
+  else if (v) afficherPage(v);
+});
 function afficherPage(nom) {
-  document.querySelectorAll('.onglets button').forEach((b) => b.classList.toggle('actif', b.dataset.page === nom));
-  for (const p of ['accueil', 'operations', 'projets', 'graphiques', 'reglages']) $(`page-${p}`).hidden = nom !== p;
+  const onglet = ['graphiques', 'reglages'].includes(nom) ? 'plus' : nom;
+  document.querySelectorAll('.onglets button').forEach((b) => b.classList.toggle('actif', b.dataset.page === onglet));
+  for (const p of ['comptes', 'accueil', 'operations', 'projets', 'graphiques', 'reglages']) $(`page-${p}`).hidden = nom !== p;
+  if (nom === 'comptes') dessinerComptes();
   scrollTo(0, 0);
   if (nom === 'operations' && donnees?.categories) dessinerOperations(donnees, calcul);
   if (nom === 'reglages') dessinerReglages();
@@ -2009,12 +2020,12 @@ $('cur-auj').addEventListener('click', () => { semaines = 0; majCurseur(); });
 // ---------- guide rapide (l'essentiel pour suivre le budget, sans les réglages) ----------
 const GUIDE = [
   ['👋', 'Bienvenue dans Budget', 'Les opérations du compte joint et des deux cartes arrivent toutes seules, deux fois par jour. Il n’y a rien à saisir. Ce guide te montre où regarder.'],
-  ['🎯', 'Le chiffre du haut', 'C’est ce qu’il reste ce mois-ci pour le quotidien : courses, shopping, transports. Quand il passe <b class="negatif">en rouge</b>, le budget du mois est dépassé : chaque dépense en plus creuse l’écart.'],
-  ['⭕', 'Les anneaux', 'Un anneau par poste. Le <b>trait noir</b> montre où on devrait en être aujourd’hui : si l’anneau le dépasse, on va trop vite. Dessous : ce qu’il reste, et combien on peut dépenser par jour.'],
-  ['📉', 'Le solde à venir', 'Les cartes sont débitées une fois par mois, vers le 4. La courbe « Prévision du solde » montre le solde prévu et le <b>point bas</b> : c’est là que le compte risque le découvert. Les flèches ‹ › en haut avancent semaine par semaine.'],
-  ['🧳', 'Les projets', 'Les grosses dépenses prévues (vacances, cadeaux de Noël, impôts…) ont leur propre budget, financé par le <b>livret projets</b> : elles ne comptent pas dans le quotidien. Sur l’accueil, la ligne « Livret projets » est <b>verte</b> si tout est financé, <b class="negatif">rouge</b> s’il manquera de l’argent, et quand. L’onglet <b>Projets</b> montre le plan mois par mois.'],
+  ['🏦', 'Les comptes', 'Chaque budget est présenté comme un compte. Le 1er du mois, le compte <b>Quotidien</b> (courses, shopping) est rechargé avec son budget, puis il baisse à chaque achat. S’il passe <b class="negatif">en rouge</b>, le budget du mois est dépassé. Même principe pour les charges fixes.'],
+  ['🧾', 'Le relevé', 'Touche un compte pour voir son relevé, comme à la banque : chaque dépense, et le solde après chacune. Touche une opération pour la classer ou la commenter.'],
+  ['📉', 'Le pilotage', 'L’onglet <b>Pilotage</b> montre le rythme de chaque poste (le trait noir : où on devrait en être aujourd’hui) et la prévision du solde du compte joint : les cartes sont débitées vers le 4, et le <b>point bas</b> dit si le compte risque le découvert.'],
+  ['🧳', 'Les projets', 'Les grosses dépenses prévues (vacances, cadeaux de Noël, impôts…) ont leur propre budget, financé par le <b>livret projets</b> : elles ne comptent pas dans le quotidien. Sur la page Comptes, la ligne « Livret projets » dit si tout est financé, ou quand il manquera de l’argent. L’onglet <b>Projets</b> montre le plan mois par mois.'],
   ['🏷️', 'Classer une opération', 'Onglet <b>Opérations</b>, puis « À classer ». Touche une opération et choisis sa catégorie, ou le projet auquel elle appartient (une dépense du voyage en Italie, par exemple). Coche « Faire de même… » pour que l’app s’en souvienne.'],
-  ['✅', 'C’est tout !', 'Les montants des budgets et des projets, ainsi que les réglages, sont gérés par l’administrateur. Pour revoir ce guide : le bouton <b>?</b> en haut de l’écran.'],
+  ['✅', 'C’est tout !', 'Les montants des budgets et des projets, ainsi que les réglages, sont gérés par l’administrateur. Pour revoir ce guide : le bouton <b>?</b> en haut de la page Comptes.'],
 ];
 let etapeGuide = 0;
 function ouvrirGuide() {
@@ -2502,6 +2513,127 @@ document.querySelectorAll('[data-duree]').forEach((b) => b.addEventListener('cli
   grDuree = Number(b.dataset.duree);
   ecrire('gr-duree', grDuree);
   dessinerGraphiques();
+}));
+
+// ---------- page Comptes : les budgets présentés comme des comptes ----------
+// Chaque compte est « rechargé » de son budget le 1er du mois et baisse à chaque dépense.
+function comptesVirtuels(d, k) {
+  const env = k.cats.filter((c) => c.type === 'enveloppe');
+  const fixes = k.cats.filter((c) => c.type === 'fixe');
+  const aClasser = Math.max(k.depenseAClasser || 0, 0);
+  const sous = (l) => l.map((c) => ({ cle: `c:${c.id}`, nom: c.nom, solde: c.budget - c.depense, budget: c.budget }));
+  const quotidien = { cle: 'quotidien', nom: 'Quotidien', budget: env.reduce((t, c) => t + c.budget, 0), sous: sous(env) };
+  if (aClasser) quotidien.sous.push({ cle: 'aclasser', nom: 'À classer', solde: -aClasser, budget: 0 });
+  quotidien.solde = quotidien.sous.reduce((t, c) => t + c.solde, 0);
+  const chargesFixes = { cle: 'fixes', nom: 'Charges fixes', budget: fixes.reduce((t, c) => t + c.budget, 0), sous: sous(fixes) };
+  chargesFixes.solde = chargesFixes.sous.reduce((t, c) => t + c.solde, 0);
+  return [quotidien, chargesFixes].filter((c) => c.budget || c.sous.length);
+}
+function ligneCompte(c, principal) {
+  return `<button class="compte-v ${principal ? 'principal' : ''}" data-compte-v="${echapper(c.cle)}">
+    <span>${echapper(c.nom)}</span><b class="${c.solde < 0 ? 'negatif' : ''}">${fmt(c.solde)}</b></button>`;
+}
+function dessinerComptes() {
+  const d = donnees, k = calcul;
+  if (!d?.categories || !k || $('page-comptes').hidden) return;
+  const virtuels = comptesVirtuels(d, k);
+  let html = virtuels.map((c, i) => `<section class="bloc-compte">
+      ${ligneCompte(c, true)}
+      ${c.sous.map((s) => ligneCompte(s, false)).join('')}
+      ${i === 0 && d.mois === moisCourant() && k.joursRestants > 1 && c.solde > 0 ? `<small class="compte-note">soit ${fmt(c.solde / k.joursRestants)} par jour jusqu’à la fin du mois</small>` : ''}
+    </section>`).join('');
+  // Livret projets
+  if (d.livret?.solde != null || d.projets.some((p) => !p.archive)) {
+    const plan = planProjets(d);
+    html += `<section class="bloc-compte"><button class="compte-v principal" data-compte-v="livret">
+        <span>Livret projets</span><b>${d.livret?.solde != null ? fmt(d.livret.solde) : '?'}</b></button>
+      <small class="compte-note">${resumePlan(plan)} ›</small></section>`;
+  }
+  // Compte réel (mois en cours seulement)
+  const courants = d.comptes.filter((c) => !c.masque && c.type !== 'epargne');
+  if (d.mois === moisCourant() && courants.length) {
+    html += `<section class="bloc-compte reel"><span class="etiquette-reel">À la banque</span>
+      ${courants.map((c) => `<button class="compte-v principal" data-compte-v="banque"><span>${echapper(c.nom)}</span><b class="${c.solde < 0 ? 'negatif' : ''}">${c.solde == null ? '–' : fmt(c.solde)}</b></button>`).join('')}
+      ${Object.entries(k.encoursParCarte).filter(([, v]) => v).map(([carte, v]) => `<button class="compte-v" data-compte-v="carte:${echapper(carte)}"><span>${echapper(nomCarte(d, carte))} · à débiter</span><b>−${fmt(v)}</b></button>`).join('')}
+      ${k.encours ? `<div class="compte-v total-reel"><span>Disponible</span><b class="${k.courant - k.encours < 0 ? 'negatif' : ''}">${fmt(k.courant - k.encours)}</b></div>` : ''}
+    </section>`;
+  }
+  $('liste-comptes-virtuels').innerHTML = html;
+  $('comptes-a-classer').hidden = !k.aClasser;
+  $('comptes-a-classer').textContent = `${k.aClasser} opération${k.aClasser > 1 ? 's' : ''} à classer ›`;
+  if (compteOuvert) ouvrirReleve(compteOuvert);
+}
+$('comptes-a-classer').addEventListener('click', () => { filtre = 'aclasser'; afficherPage('operations'); });
+
+// Relevé d'un compte : solde de départ (budget du mois), puis chaque opération avec le solde après.
+let compteOuvert = null;
+function opsDuCompte(cle, d, k) {
+  const types = Object.fromEntries(d.categories.map((c) => [c.id, c.type]));
+  const dans = (o) => !o.projet && !o.epargne;
+  if (cle === 'quotidien') return k.ops.filter((o) => dans(o) && (o.cat ? types[o.cat] === 'enveloppe' : true));
+  if (cle === 'fixes') return k.ops.filter((o) => dans(o) && o.cat && types[o.cat] === 'fixe');
+  if (cle === 'aclasser') return k.ops.filter((o) => dans(o) && !o.cat);
+  if (cle.startsWith('c:')) return k.ops.filter((o) => dans(o) && o.cat === cle.slice(2));
+  return [];
+}
+function ouvrirReleve(cle) {
+  const d = donnees, k = calcul;
+  if (cle === 'livret') { afficherPage('projets'); return; }
+  if (cle === 'banque') { filtre = 'toutes'; afficherPage('operations'); return; }
+  if (cle.startsWith('carte:')) { afficherPage('operations'); choisirFiltre(`k:${cle.slice(6)}`); return; }
+  const tous = comptesVirtuels(d, k).flatMap((c) => [c, ...c.sous]);
+  const compte = tous.find((c) => c.cle === cle);
+  if (!compte) { fermerReleve(); return; }
+  compteOuvert = cle;
+  const ops = [...opsDuCompte(cle, d, k)].sort((a, b) => a.date.localeCompare(b.date) || String(a.vu).localeCompare(String(b.vu)));
+  let solde = compte.budget;
+  const lignes = [];
+  opsAffichees.clear();
+  for (const o of ops) {
+    solde += o.montant;
+    lignes.push({ o, solde });
+    opsAffichees.set(o.id, o);
+  }
+  $('releve-nom').textContent = compte.nom;
+  $('releve-solde').textContent = fmt(compte.solde);
+  $('releve-solde').className = compte.solde < 0 ? 'negatif' : '';
+  $('releve-mois').textContent = nomMois(d.mois);
+  const debut = compte.budget ? `<div class="ligne-releve depart"><span class="r-date">1er</span><span class="r-lib">Budget ${deMois(d.mois)}</span>
+      <span class="r-montant positif">+${fmt(compte.budget)}</span><span class="r-solde">${fmt(compte.budget)}</span></div>` : '';
+  $('releve-lignes').innerHTML = `<div class="ligne-releve entete-releve"><span></span><span></span><span>Montant</span><span>Solde</span></div>`
+    + [...lignes].reverse().map(({ o, solde: s }) => `<button class="ligne-releve" data-op="${echapper(o.id)}">
+      <span class="r-date">${dateCourteJ(o.date)}</span>
+      <span class="r-lib">${echapper(o.libelle)}${o.statut === 'AVNR' ? ' <small>à débiter</small>' : ''}${cle === 'quotidien' || cle === 'fixes' ? `<small>${echapper(o.cat ? nomCategorie(d, o.cat) : 'À classer')}</small>` : ''}${o.commentaire ? `<small class="r-note">${echapper(o.commentaire)}</small>` : ''}</span>
+      <span class="r-montant ${o.montant > 0 ? 'positif' : ''}">${fmtSigne(o.montant)}</span>
+      <span class="r-solde ${s < 0 ? 'negatif' : ''}">${fmt(s)}</span></button>`).join('')
+    + debut + (lignes.length ? '' : '<p class="vide">Aucune opération ce mois-ci.</p>');
+  $('vue-comptes').hidden = true;
+  $('vue-releve').hidden = false;
+}
+function fermerReleve() {
+  compteOuvert = null;
+  $('vue-releve').hidden = true;
+  $('vue-comptes').hidden = false;
+}
+$('liste-comptes-virtuels').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-compte-v]');
+  if (!b) return;
+  ouvrirReleve(b.dataset.compteV);
+  scrollTo(0, 0);
+});
+$('liste-comptes-virtuels').addEventListener('click', (e) => { if (e.target.closest('.compte-note') && e.target.closest('.bloc-compte')?.querySelector('[data-compte-v="livret"]')) afficherPage('projets'); });
+$('releve-retour').addEventListener('click', fermerReleve);
+$('releve-lignes').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-op]');
+  if (b) ouvrirFiche(opsAffichees.get(b.dataset.op));
+});
+
+// Revenir au mois en cours (Comptes, Pilotage, Opérations)
+document.querySelectorAll('.mois-courant-btn').forEach((b) => b.addEventListener('click', () => {
+  mois = moisCourant();
+  const cache = lire(`etat:${mois}`);
+  if (cache?.categories) { donnees = cache; dessiner(); }
+  charger({ garderHistorique: true });
 }));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

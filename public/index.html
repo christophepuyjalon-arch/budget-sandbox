@@ -237,6 +237,16 @@
 <!-- ===== Graphiques ===== -->
 <div id="page-graphiques" class="page" hidden>
   <header class="entete"><h1>Graphiques</h1></header>
+  <div class="periode-graph" aria-label="Période des graphiques">
+    <div class="navmois">
+      <button id="gr-prec" class="fleche" aria-label="Période précédente">‹</button>
+      <h2 id="gr-nom">–</h2>
+      <button id="gr-suiv" class="fleche" aria-label="Période suivante">›</button>
+    </div>
+    <div class="filtres duree" role="group" aria-label="Durée">
+      <button data-duree="1">1 mois</button><button data-duree="3">3 mois</button><button data-duree="6">6 mois</button><button data-duree="12">12 mois</button>
+    </div>
+  </div>
   <p id="graph-statut" class="statut"></p>
 
   <section class="graphique" id="bloc-atterrissage">

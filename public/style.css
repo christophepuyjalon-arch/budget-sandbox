@@ -445,3 +445,9 @@ body.projection #conseil { display: none; }
 .tag-haut b { font-weight: 500; font-variant-numeric: tabular-nums; }
 .liste-tags small { color: var(--encre-2); font-size: 13px; }
 .taguer-periode { margin-top: 10px; }
+
+/* Période des graphiques */
+.periode-graph { position: sticky; top: 0; z-index: 5; background: var(--fond); padding: 4px 0 6px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; }
+.periode-graph .navmois { margin-bottom: 2px; }
+.periode-graph .navmois h2 { font-size: 19px; }
+.periode-graph .filtres { justify-content: center; margin: 0; }

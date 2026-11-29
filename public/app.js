@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 32;
+const VERSION_APP = 33;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -1037,7 +1037,8 @@ async function dessinerGraphiques() {
   const d = donnees;
   const ops = opsHistorique().filter((o) => !o.epargne);
   const types = Object.fromEntries(d.categories.map((c) => [c.id, c.type]));
-  const moisL = listeMois(historique.depuis);
+  const moisL = moisPeriode();
+  majPeriodeGraph(moisL);
   const s1 = couleur('--serie-1'), s2 = couleur('--serie-2'), s3 = couleur('--serie-3'), surface = couleur('--surface'), encre2 = couleur('--encre-2');
   const budgetMensuel = d.categories.filter((c) => c.type === 'fixe' || c.type === 'enveloppe').reduce((t, c) => t + c.budget, 0);
   dessinerAtterrissages(moisL);
@@ -1090,19 +1091,24 @@ async function dessinerGraphiques() {
     },
     options: optionsCommunes(),
   });
-  const moyenne = valeurs.slice(0, -1).filter((v) => v).reduce((t, v, _, a) => t + v / a.length, 0);
+  const moyenne = valeurs.filter((v, i) => v && moisL[i] !== moisCourant()).reduce((t, v, _, a) => t + v / a.length, 0);
   $('g-cat').setAttribute('aria-label', `${cat?.nom} par mois, moyenne ${fmt(moyenne)}`);
   tableau('t-cat', ['Mois', cat?.nom || ''], moisL.map((m, i) => [nomMois(m), fmt(valeurs[i])]).concat([['Moyenne (mois complets)', fmt(moyenne)]]));
 
   // 3. Budget et réalisé du mois affiché : réalisé en barre pleine sur fond de budget.
-  const moisR = donnees.mois;
-  $('titre-repartition').textContent = `Budget et réalisé : ${nomMois(moisR)}`;
+  // Sur plusieurs mois : réalisé moyen par mois (mois complets ; le mois en cours seulement s'il est seul).
+  const avecDonnees = (m) => ops.some((o) => o.date.startsWith(m));
+  const moisMoy = moisL.length > 1 ? moisL.filter((m) => m !== moisCourant() && avecDonnees(m)) : moisL;
+  const nbMoy = Math.max(moisMoy.length, 1);
+  $('titre-repartition').textContent = moisL.length > 1
+    ? `Budget et réalisé : moyenne par mois (${texteMois(moisMoy)})`
+    : `Budget et réalisé : ${nomMois(moisL[0])}`;
   const reel = {};
   for (const o of ops) {
-    if (!o.date.startsWith(moisR) || o.projet) continue;
+    if (!moisMoy.includes(o.date.slice(0, 7)) || o.projet) continue;
     const cle = o.cat || '__aclasser';
     if (o.cat && types[o.cat] === 'hors') continue;
-    reel[cle] = (reel[cle] || 0) - o.montant;
+    reel[cle] = (reel[cle] || 0) - o.montant / nbMoy;
   }
   const lignesRep = [
     ...d.categories.filter((c) => c.type !== 'hors').map((c) => ({ nom: c.nom, budget: c.type === 'fixe' || c.type === 'enveloppe' ? c.budget : 0, reel: Math.max(reel[c.id] || 0, 0) })),
@@ -1132,7 +1138,7 @@ async function dessinerGraphiques() {
   tableau('t-repartition', ['Catégorie', 'Budget', 'Réalisé', 'Écart'], lignesRep.map((l) => [l.nom, l.budget ? fmt(l.budget) : '–', fmt(l.reel), l.budget ? fmtSigne(l.budget - l.reel) : '–']));
 
   // Tags
-  dessinerTags(ops);
+  dessinerTags(ops.filter((o) => moisL.includes(o.date.slice(0, 7))));
 
   // 4. Solde du compte, reconstitué à rebours depuis le solde actuel
   const courants = d.comptes.filter((c) => !c.masque && c.type !== 'epargne');
@@ -1144,10 +1150,12 @@ async function dessinerGraphiques() {
     mouvements[o.date_compta] = (mouvements[o.date_compta] || 0) + o.montant;
   }
   const jours = [];
-  const fin = new Date(); const debut = new Date(`${moisL[0]}-01T12:00:00`);
+  const finPeriode = `${moisL[moisL.length - 1]}-${String(joursDansMois(moisL[moisL.length - 1])).padStart(2, '0')}`;
+  const debut = new Date(`${moisL[0]}-01T12:00:00`);
+  const fin = new Date(); 
   for (let j = new Date(fin); j >= debut; j.setDate(j.getDate() - 1)) {
     const iso = isoLocal(j);
-    jours.push([iso, solde]);
+    if (iso <= finPeriode) jours.push([iso, solde]);
     solde -= mouvements[iso] || 0;   // solde de la veille au soir
   }
   jours.reverse();
@@ -2137,7 +2145,11 @@ async function majLigneAtterrissage() {
     <b class="${a.resultat < 0 ? 'negatif' : 'positif'}">${fmtSigne(a.resultat)}</b>
     <small>${a.exceptionnel ? `dont ${fmt(a.exceptionnel)} de revenus exceptionnels · ` : ''}revenus − dépenses du mois, épargne comprise ›</small>`;
 }
-$('ligne-atterrissage').addEventListener('click', () => { moisAtterrissage = donnees.mois; afficherPage('graphiques'); });
+$('ligne-atterrissage').addEventListener('click', () => {
+  moisAtterrissage = donnees.mois;
+  if (!moisPeriode().includes(donnees.mois)) { grFin = donnees.mois; ecrire('gr-fin', grFin); }
+  afficherPage('graphiques');
+});
 
 // Cartes de l'accueil : voir les paiements à débiter.
 $('comptes').addEventListener('click', (e) => {
@@ -2432,6 +2444,43 @@ $('form-tag-periode').addEventListener('submit', async (e) => {
     dessinerGraphiques();
   } catch (err) { alert(err.message); }
 });
+
+// ---------- période des graphiques ----------
+// Mois de fin + durée (1, 3, 6 ou 12 mois), dans la limite de l'historique ; mémorisés sur le téléphone.
+let grFin = lire('gr-fin') || moisCourant();
+let grDuree = lire('gr-duree') || 12;
+if (grFin > moisCourant()) grFin = moisCourant();
+function moisPeriode() {
+  const l = [];
+  for (let i = grDuree - 1; i >= 0; i--) l.push(decalerMois(grFin, -i));
+  const debut = historique?.depuis || '0000-00';
+  const r = l.filter((m) => m >= debut && m <= moisCourant());
+  return r.length ? r : [grFin];
+}
+const moisAbrege = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' });
+function texteMois(l) {
+  if (!l.length) return '';
+  return l.length === 1 ? nomMois(l[0]) : `${moisAbrege(l[0])} → ${moisAbrege(l[l.length - 1])}`;
+}
+function majPeriodeGraph(moisL) {
+  $('gr-nom').textContent = texteMois(moisL);
+  $('gr-suiv').disabled = grFin >= moisCourant();
+  $('gr-prec').disabled = !!historique && decalerMois(grFin, -1) < historique.depuis;
+  document.querySelectorAll('[data-duree]').forEach((b) => b.classList.toggle('actif', Number(b.dataset.duree) === grDuree));
+  if (moisAtterrissage && !moisL.includes(moisAtterrissage)) moisAtterrissage = null;
+}
+$('gr-prec').addEventListener('click', () => { grFin = decalerMois(grFin, -grDuree); ecrire('gr-fin', grFin); dessinerGraphiques(); });
+$('gr-suiv').addEventListener('click', () => {
+  grFin = decalerMois(grFin, grDuree);
+  if (grFin > moisCourant()) grFin = moisCourant();
+  ecrire('gr-fin', grFin);
+  dessinerGraphiques();
+});
+document.querySelectorAll('[data-duree]').forEach((b) => b.addEventListener('click', () => {
+  grDuree = Number(b.dataset.duree);
+  ecrire('gr-duree', grDuree);
+  dessinerGraphiques();
+}));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 demarrer();

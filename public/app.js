@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 37;
+const VERSION_APP = 38;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -2583,6 +2583,7 @@ function dessinerComptes() {
         <span>Livret projets</span><b>${d.livret?.solde != null ? fmt(d.livret.solde) : '?'}</b></button>
       <div class="livret-maj"><small class="${vieux ? 'attention' : ''}">${texteAgeLivret()}</small>
         <button id="btn-maj-livret" class="${vieux ? 'principal' : 'secondaire'}">Mettre à jour le solde</button></div>
+      ${sousComptesProjets(d).map((c) => ligneCompte(c, false)).join('')}
       <small class="compte-note lien-plan">${resumePlan(plan)} ›</small></section>`;
   }
   // Compte réel (mois en cours seulement)
@@ -2615,6 +2616,8 @@ function opsDuCompte(cle, d, k) {
 function ouvrirReleve(cle) {
   const d = donnees, k = calcul;
   if (cle === 'livret') { ouvrirReleveLivret(); return; }
+  if (cle.startsWith('p:')) { ouvrirReleveProjet(cle.slice(2)); return; }
+  if (cle === 'non-affecte') { ouvrirReleveLivret(); return; }
   if (cle === 'banque') { filtre = 'toutes'; afficherPage('operations'); return; }
   if (cle.startsWith('carte:')) { afficherPage('operations'); choisirFiltre(`k:${cle.slice(6)}`); return; }
   const tous = comptesVirtuels(d, k).flatMap((c) => [c, ...c.sous]);
@@ -2646,6 +2649,47 @@ function ouvrirReleve(cle) {
   $('vue-comptes').hidden = true;
   $('vue-releve').hidden = false;
 }
+// Sous-comptes du livret : un par projet en cours ou à venir (budget − dépensé),
+// puis ce qui n'est affecté à aucun projet (solde du livret − soldes des projets).
+function sousComptesProjets(d) {
+  const projets = d.projets.filter((p) => !p.archive).sort((a, b) => a.debut.localeCompare(b.debut));
+  const l = projets.map((p) => ({ cle: `p:${p.id}`, nom: p.nom, solde: p.budget - p.depense, budget: p.budget }));
+  if (d.livret?.solde != null && projets.length) {
+    const affecte = l.reduce((t, c) => t + Math.max(c.solde, 0), 0);
+    l.push({ cle: 'non-affecte', nom: 'Non affecté', solde: d.livret.solde - affecte, budget: 0 });
+  }
+  return l;
+}
+
+// Relevé d'un projet (sur tout l'historique) : budget, puis chaque dépense avec le solde après.
+async function ouvrirReleveProjet(id) {
+  const d = donnees;
+  const p = d.projets.find((x) => x.id === id);
+  if (!p) return;
+  compteOuvert = `p:${id}`;
+  try { await chargerHistorique(); } catch { /* hors ligne : liste vide */ }
+  const ops = (historique ? opsHistorique() : []).filter((o) => o.projet === id).sort((a, b) => a.date.localeCompare(b.date));
+  let solde = p.budget;
+  opsAffichees.clear();
+  const lignes = ops.map((o) => { solde += o.montant; opsAffichees.set(o.id, o); return { o, solde }; });
+  $('releve-nom').textContent = p.nom;
+  $('releve-solde').textContent = fmt(p.budget - p.depense);
+  $('releve-solde').className = p.budget - p.depense < 0 ? 'negatif' : '';
+  $('releve-mois').textContent = `Projet · ${periode(p)} · budget ${fmt(p.budget)}`;
+  $('releve-lignes').innerHTML = `<div class="ligne-releve entete-releve"><span></span><span></span><span>Montant</span><span>Solde</span></div>`
+    + [...lignes].reverse().map(({ o, solde: s }) => `<button class="ligne-releve" data-op="${echapper(o.id)}">
+      <span class="r-date">${dateCourteJ(o.date)}</span>
+      <span class="r-lib">${echapper(o.libelle)}${o.commentaire ? `<small class="r-note">${echapper(o.commentaire)}</small>` : ''}</span>
+      <span class="r-montant ${o.montant > 0 ? 'positif' : ''}">${fmtSigne(o.montant)}</span>
+      <span class="r-solde ${s < 0 ? 'negatif' : ''}">${fmt(s)}</span></button>`).join('')
+    + `<div class="ligne-releve depart"><span class="r-date">${moisCourtNom(p.debut)}</span><span class="r-lib">Budget du projet</span>
+      <span class="r-montant positif">+${fmt(p.budget)}</span><span class="r-solde">${fmt(p.budget)}</span></div>`
+    + (lignes.length ? '' : '<p class="vide">Aucune dépense rattachée pour l’instant. Rattache une dépense depuis sa fiche (champ Projet).</p>')
+    + '<button class="secondaire" id="btn-plan-releve">Voir le plan des projets ›</button>';
+  $('vue-comptes').hidden = true;
+  $('vue-releve').hidden = false;
+}
+
 function ouvrirReleveLivret() {
   const d = donnees;
   compteOuvert = 'livret';

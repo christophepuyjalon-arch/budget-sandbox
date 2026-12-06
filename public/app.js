@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 40;
+const VERSION_APP = 41;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -531,6 +531,7 @@ function htmlOp(o, d, avecDate = false) {
 // ---- puces de filtre (catégorie, à classer, projet), communes au mois et à la recherche
 function passeFiltre(o) {
   if (filtre === 'carte') return o.carte === filtreCat && o.statut === 'AVNR';
+  if (filtre === 'carte-mois') return o.carte === filtreCat;
   if (filtre === 'aclasser') return !o.cat && !o.projet && !o.epargne;
   if (filtre === 'projet') return o.projet === filtreCat;
   if (filtre === 'categorie') return filtreCat === 'revenus' ? o.cat === 'revenus' && !o.projet : o.cat === filtreCat && !o.projet && !o.epargne;
@@ -538,39 +539,65 @@ function passeFiltre(o) {
 }
 function nomFiltre(d) {
   if (filtre === 'carte') return `${nomCarte(d, filtreCat)} · à débiter`;
+  if (filtre === 'carte-mois') return `${nomCarte(d, filtreCat)} · achats du mois`;
   if (filtre === 'aclasser') return 'À classer';
   if (filtre === 'projet') return `Projet · ${d.projets.find((p) => p.id === filtreCat)?.nom || ''}`;
   return nomCategorie(d, filtreCat);
 }
-const cleFiltre = () => (filtre === 'toutes' ? '' : filtre === 'aclasser' ? 'a' : `${{ projet: 'p', carte: 'k' }[filtre] || 'c'}:${filtreCat}`);
+const cleFiltre = () => (filtre === 'toutes' ? '' : filtre === 'aclasser' ? 'a' : `${{ projet: 'p', carte: 'k', 'carte-mois': 'm' }[filtre] || 'c'}:${filtreCat}`);
 function choisirFiltre(cle) {
   if (!cle) filtre = 'toutes';
   else if (cle === 'a') filtre = 'aclasser';
-  else { filtre = { p: 'projet', k: 'carte' }[cle[0]] || 'categorie'; filtreCat = cle.slice(2); }
+  else { filtre = { p: 'projet', k: 'carte', m: 'carte-mois' }[cle[0]] || 'categorie'; filtreCat = cle.slice(2); }
   rechercher();
   dessiner();
 }
+// Puces de filtre : l'essentiel d'abord (Toutes, À classer, les plus gros postes du mois et le
+// filtre actif), le reste derrière « + N autres », regroupé par type. Pas de défilement horizontal.
+let pucesEtendues = false;
 function dessinerPuces(d, k) {
-  // Montant du mois sur chaque puce : on voit d'un coup d'œil où part l'argent.
+  const types = Object.fromEntries(d.categories.map((c) => [`c:${c.id}`, c.type]));
+  const horsBudget = ([cle]) => (types[cle] === 'hors' ? 1 : 0);   // revenus, virements… en dernier
   const parCat = {};
   for (const o of k.ops) if (!o.projet && !o.epargne && o.cat) parCat[o.cat] = (parCat[o.cat] || 0) + o.montant;
-  const puces = [['', 'Toutes', null], ['a', `À classer${k.aClasser ? ` · ${k.aClasser}` : ''}`, null]];
-  for (const c of d.categories) {
-    const v = parCat[c.id] || 0;
-    if (!v && c.type !== 'enveloppe' && c.type !== 'fixe') continue;
-    puces.push([`c:${c.id}`, c.nom, v]);
-  }
-  for (const p of d.projets.filter((x) => !x.archive)) puces.push([`p:${p.id}`, `Projet · ${p.nom}`, null]);
-  // Cartes : paiements pas encore débités (sur plusieurs mois : recherche dans l'historique).
+  const categories = d.categories.map((c) => [`c:${c.id}`, c.nom, parCat[c.id] || 0])
+    .filter(([, , v], i) => v || ['enveloppe', 'fixe'].includes(d.categories[i].type))
+    .sort((a, b) => (horsBudget(a) - horsBudget(b)) || Math.abs(b[2]) - Math.abs(a[2]));
+  const projets = d.projets.filter((x) => !x.archive).map((p) => [`p:${p.id}`, `Projet · ${p.nom}`, null]);
+  // Cartes : achats du mois affiché (débités ou non, avec le total) et paiements encore à débiter.
+  const cartes = [];
+  const parCarteMois = {};
+  for (const o of k.ops) if (o.carte) parCarteMois[o.carte] = (parCarteMois[o.carte] || 0) + o.montant;
+  for (const [c, v] of Object.entries(parCarteMois)) cartes.push([`m:${c}`, `${nomCarte(d, c)} · ${moisNom(d.mois)}`, v]);
   const parCarte = {};
   for (const e of d.encours || []) if (e.carte) parCarte[e.carte] = (parCarte[e.carte] || 0) + e.montant;
-  for (const [c, v] of Object.entries(parCarte)) if (v) puces.push([`k:${c}`, `${nomCarte(d, c)} · à débiter`, v]);
+  for (const [c, v] of Object.entries(parCarte)) if (v) cartes.push([`k:${c}`, `${nomCarte(d, c)} · à débiter`, v]);
+
   const actif = cleFiltre();
-  $('puces-filtre').innerHTML = puces.map(([cle, nom, v]) => `<button data-cle="${echapper(cle)}" class="${cle === actif ? 'actif' : ''} ${cle === 'a' && k.aClasser ? 'alerte-puce' : ''}" aria-pressed="${cle === actif}">
-    ${echapper(nom)}${v ? ` <small>${fmtCourt(Math.abs(v))}</small>` : ''}</button>`).join('');
-  $('puces-filtre').querySelector('.actif')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const bouton = ([cle, nom, v]) => `<button data-cle="${echapper(cle)}" class="${cle === actif ? 'actif' : ''} ${cle === 'a' && k.aClasser ? 'alerte-puce' : ''}" aria-pressed="${cle === actif}">
+    ${echapper(nom)}${v ? ` <small>${fmtCourt(Math.abs(v))}</small>` : ''}</button>`;
+  const base = [['', 'Toutes', null], ['a', `À classer${k.aClasser ? ` · ${k.aClasser}` : ''}`, null]];
+  const tout = [...categories, ...projets, ...cartes];
+  if (!pucesEtendues) {
+    const principales = categories.slice(0, 4);
+    const actifEnPlus = tout.find(([cle]) => cle === actif && !principales.some(([c]) => c === cle));
+    const visibles = [...base, ...principales, ...(actifEnPlus ? [actifEnPlus] : [])];
+    const reste = tout.length - principales.length - (actifEnPlus ? 1 : 0);
+    $('puces-filtre').innerHTML = visibles.map(bouton).join('')
+      + (reste > 0 ? `<button class="plus-puces" data-etendre="1">+ ${reste} autre${reste > 1 ? 's' : ''}</button>` : '');
+    return;
+  }
+  const groupe = (titre, l) => (l.length ? `<span class="groupe-puces">${titre}</span>${l.map(bouton).join('')}` : '');
+  $('puces-filtre').innerHTML = base.map(bouton).join('')
+    + groupe('Catégories', categories) + groupe('Projets', projets) + groupe('Cartes', cartes)
+    + '<button class="plus-puces" data-etendre="0">Moins de filtres</button>';
 }
-$('puces-filtre').addEventListener('click', (e) => { const b = e.target.closest('[data-cle]'); if (b) choisirFiltre(b.dataset.cle); });
+$('puces-filtre').addEventListener('click', (e) => {
+  const et = e.target.closest('[data-etendre]');
+  if (et) { pucesEtendues = et.dataset.etendre === '1'; dessinerPuces(donnees, calcul); return; }
+  const b = e.target.closest('[data-cle]');
+  if (b) { pucesEtendues = false; choisirFiltre(b.dataset.cle); }
+});
 $('operations').addEventListener('click', (e) => {
   if (e.target.closest('[data-filtre]')) { choisirFiltre(''); return; }
   const b = e.target.closest('[data-op]');

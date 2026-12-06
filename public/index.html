@@ -264,6 +264,12 @@
     <button id="btn-nouveau-projet" class="principal">Nouveau projet</button>
     <p class="discret-texte">Les dépenses rattachées à un projet (depuis la fiche de l’opération) ne comptent pas dans les budgets du mois : elles sont financées par le livret projets.</p>
   </section>
+
+  <section aria-label="Bilan des projets">
+    <h3 class="titre-section">Bilan</h3>
+    <p class="discret-texte">Budget prévu et dépensé réellement. Utile pour budgéter les mêmes projets l’an prochain.</p>
+    <div id="bilan-projets" class="table-defile bilan-projets"></div>
+  </section>
 </div>
 
 <!-- ===== Graphiques ===== -->
@@ -332,9 +338,21 @@
     <details><summary>Voir les chiffres</summary><div id="t-mois" class="table-defile"></div></details>
   </section>
 
+  <section class="graphique" id="bloc-graph-projets">
+    <h2>Projets par mois</h2>
+    <p class="discret-texte">Les dépenses « extra » financées par le livret, mois par mois. Touche un projet pour voir ses opérations.</p>
+    <div class="legende" id="legende-projets"></div>
+    <div class="cadre-graph" id="cadre-g-projets"><canvas id="g-projets" role="img"></canvas></div>
+    <p id="vide-projets" class="vide" hidden>Aucune dépense de projet sur la période.</p>
+    <ul id="totaux-projets" class="totaux-projets"></ul>
+    <details><summary>Voir les chiffres</summary><div id="t-projets" class="table-defile"></div></details>
+  </section>
+
   <section class="graphique">
-    <h2>Une catégorie dans le temps</h2>
-    <div id="choix-cat-graph" class="puces petites" role="radiogroup" aria-label="Catégorie"></div>
+    <h2>Catégories dans le temps</h2>
+    <p class="discret-texte">Coche jusqu’à 4 catégories : elles s’empilent, et le pointillé marque la somme de leurs budgets.</p>
+    <div id="choix-cat-graph" class="puces petites" role="group" aria-label="Catégories affichées"></div>
+    <div class="legende" id="legende-cat"></div>
     <div class="cadre-graph"><canvas id="g-cat" role="img"></canvas></div>
     <details><summary>Voir les chiffres</summary><div id="t-cat" class="table-defile"></div></details>
   </section>
@@ -431,6 +449,31 @@
     <h2>Règles de classement</h2>
     <p class="discret-texte">Créées depuis la fiche d’une opération, avec « faire de même pour les opérations contenant… ».</p>
     <ul id="liste-regles" class="liste"></ul>
+  </section>
+
+  <section class="bloc" id="bloc-export">
+    <h2>Exporter les opérations</h2>
+    <p class="discret-texte">Un fichier CSV avec catégorie, projet, tags et commentaire, à ouvrir dans Excel ou Google Sheets, ou à donner à Claude pour poser tes questions.</p>
+    <form id="form-export">
+      <div class="deux">
+        <div><label for="export-du">Du</label><input id="export-du" type="month" required></div>
+        <div><label for="export-au">Au</label><input id="export-au" type="month" required></div>
+      </div>
+      <div class="puces petites raccourcis-export" role="group" aria-label="Période rapide">
+        <button type="button" data-export="mois">Ce mois</button><button type="button" data-export="3">3 derniers mois</button><button type="button" data-export="annee">Cette année</button><button type="button" data-export="annee-1">L’an dernier</button><button type="button" data-export="tout">Tout</button>
+      </div>
+      <label for="export-sens">Opérations</label>
+      <select id="export-sens"><option value="">Toutes</option><option value="depenses">Dépenses seulement</option><option value="revenus">Rentrées seulement</option></select>
+      <label for="export-cat">Catégorie</label>
+      <select id="export-cat"></select>
+      <label for="export-projet">Projet</label>
+      <select id="export-projet"></select>
+      <label for="export-tag">Tag <small>(facultatif)</small></label>
+      <input id="export-tag" placeholder="#paris" autocapitalize="none" autocomplete="off" list="tags-connus">
+      <label class="case"><input type="checkbox" id="export-epargne"> Inclure les comptes d’épargne</label>
+      <p id="export-resume" class="discret-texte" aria-live="polite"></p>
+      <button type="submit" class="principal">Exporter</button>
+    </form>
   </section>
 
   <section class="bloc">

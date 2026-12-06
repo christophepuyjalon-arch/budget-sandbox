@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 41;
+const VERSION_APP = 42;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -716,6 +716,7 @@ const enCentimesSaisis = (v) => Math.round(Number(String(v).replace(',', '.')) *
 
 async function dessinerReglages() {
   const d = donnees || { connexions: [], comptes: [], categories: [], regles: [], projets: [] };
+  preparerExport(d);
 
   // Règles personnelles
   const perso = (d.regles || []).filter((r) => r.source === 'perso');
@@ -1037,7 +1038,10 @@ $('resultats-liste').addEventListener('click', (e) => {
 
 // --- Graphiques ---
 const graphs = {};
-let catGraph = 'courses';
+// Catégories cochées dans « Catégories dans le temps » (4 au plus), « __projets » = tous les projets.
+let catsGraph = lire('gr-cats') || ['courses', 'shopping'];
+const MAX_CATS_GRAPH = 4;
+const seriesGraph = () => ['--serie-1', '--serie-2', '--serie-3', '--serie-4'].map(couleur);
 const couleur = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const eurosCourts = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
 const fmtCourt = (c) => eurosCourts.format(c / 100);
@@ -1120,28 +1124,48 @@ async function dessinerGraphiques() {
   tableau('t-mois', ['Mois', 'Budget du mois', 'Autres', 'Projets', 'Total'],
     moisL.map((m) => { const b = parMois[m]; return [nomMois(m), fmt(b.budget), fmt(b.autres), fmt(b.projets), fmt(b.budget + b.autres + b.projets)]; }));
 
-  // 2. Une catégorie dans le temps
-  const choix = d.categories.filter((c) => c.type !== 'hors');
-  if (!choix.some((c) => c.id === catGraph)) catGraph = choix[0]?.id;
-  $('choix-cat-graph').innerHTML = choix.map((c) => `<button type="button" role="radio" aria-checked="${c.id === catGraph}" data-g="${echapper(c.id)}">${echapper(c.nom)}</button>`).join('');
-  const cat = d.categories.find((c) => c.id === catGraph);
-  const valeurs = moisL.map((m) => ops.filter((o) => !o.projet && o.cat === catGraph && o.date.startsWith(m)).reduce((t, o) => t - o.montant, 0));
+  // 2. Projets par mois : les 4 plus gros projets de la période, le reste dans « Autres projets ».
+  dessinerProjetsParMois(ops, moisL);
+
+  // 3. Catégories dans le temps : jusqu'à 4 catégories empilées, budget cumulé en pointillé.
+  const choix = [...d.categories.filter((c) => c.type !== 'hors').map((c) => ({ id: c.id, nom: c.nom, budget: c.type === 'fixe' || c.type === 'enveloppe' ? c.budget : 0 })),
+    { id: '__projets', nom: 'Projets (tous)', budget: 0 }];
+  catsGraph = catsGraph.filter((id) => choix.some((c) => c.id === id));
+  if (!catsGraph.length && choix.length) catsGraph = [choix[0].id];
+  const couleurs = seriesGraph();
+  const coulCat = Object.fromEntries(catsGraph.map((id, i) => [id, couleurs[i]]));
+  $('choix-cat-graph').innerHTML = choix.map((c) => {
+    const on = catsGraph.includes(c.id);
+    return `<button type="button" role="checkbox" aria-checked="${on}" data-g="${echapper(c.id)}">${on ? `<i class="pastille" style="background:${coulCat[c.id]}"></i>` : ''}${echapper(c.nom)}</button>`;
+  }).join('');
+  const choisies = catsGraph.map((id) => choix.find((c) => c.id === id));
+  const valeursCat = Object.fromEntries(choisies.map((c) => [c.id, moisL.map((m) => ops.filter((o) => o.date.startsWith(m)
+    && (c.id === '__projets' ? !!o.projet : !o.projet && o.cat === c.id)).reduce((t, o) => t - o.montant, 0))]));
+  const budgetCumule = choisies.reduce((t, c) => t + c.budget, 0);
+  $('legende-cat').innerHTML = choisies.map((c) => `<span><i style="background:${coulCat[c.id]}"></i>${echapper(c.nom)}</span>`).join('')
+    + (budgetCumule ? `<span><i class="trait"></i>Budget ${fmtCourt(budgetCumule)}</span>` : '');
+  const empile = (o) => { o.scales.x.stacked = true; o.scales.y.stacked = true; return o; };
   graphique('g-cat', {
     type: 'bar',
     data: {
       labels: moisL.map(moisCourtNom),
       datasets: [
-        { label: cat?.nom || '', data: valeurs.map((v) => v / 100), backgroundColor: s1, borderRadius: 4, borderSkipped: 'bottom', maxBarThickness: 22 },
-        ...(cat?.budget ? [{ type: 'line', label: 'Budget', data: moisL.map(() => cat.budget / 100), borderColor: encre2, borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0, pointHitRadius: 0 }] : []),
+        ...choisies.map((c) => ({ label: c.nom, data: valeursCat[c.id].map((v) => Math.max(v, 0) / 100), backgroundColor: coulCat[c.id],
+          borderColor: surface, borderWidth: { top: 2 }, borderSkipped: 'bottom', borderRadius: 4, maxBarThickness: 22, stack: 's' })),
+        ...(budgetCumule ? [{ type: 'line', label: 'Budget', data: moisL.map(() => budgetCumule / 100), borderColor: encre2, borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0, pointHitRadius: 0 }] : []),
       ],
     },
-    options: optionsCommunes(),
+    options: empile(optionsCommunes()),
   });
-  const moyenne = valeurs.filter((v, i) => v && moisL[i] !== moisCourant()).reduce((t, v, _, a) => t + v / a.length, 0);
-  $('g-cat').setAttribute('aria-label', `${cat?.nom} par mois, moyenne ${fmt(moyenne)}`);
-  tableau('t-cat', ['Mois', cat?.nom || ''], moisL.map((m, i) => [nomMois(m), fmt(valeurs[i])]).concat([['Moyenne (mois complets)', fmt(moyenne)]]));
+  const totalMois = moisL.map((_, i) => choisies.reduce((t, c) => t + valeursCat[c.id][i], 0));
+  const complets = moisL.map((m, i) => i).filter((i) => moisL[i] !== moisCourant() && totalMois[i]);
+  const moyenneDe = (l) => (complets.length ? complets.reduce((t, i) => t + l[i], 0) / complets.length : 0);
+  $('g-cat').setAttribute('aria-label', `${choisies.map((c) => c.nom).join(', ')} par mois, moyenne ${fmt(moyenneDe(totalMois))}`);
+  tableau('t-cat', ['Mois', ...choisies.map((c) => c.nom), ...(choisies.length > 1 ? ['Total'] : [])],
+    moisL.map((m, i) => [nomMois(m), ...choisies.map((c) => fmt(valeursCat[c.id][i])), ...(choisies.length > 1 ? [fmt(totalMois[i])] : [])])
+      .concat([['Moyenne (mois complets)', ...choisies.map((c) => fmt(moyenneDe(valeursCat[c.id]))), ...(choisies.length > 1 ? [fmt(moyenneDe(totalMois))] : [])]]));
 
-  // 3. Budget et réalisé du mois affiché : réalisé en barre pleine sur fond de budget.
+  // 4. Budget et réalisé du mois affiché : réalisé en barre pleine sur fond de budget.
   // Sur plusieurs mois : réalisé moyen par mois (mois complets ; le mois en cours seulement s'il est seul).
   const avecDonnees = (m) => ops.some((o) => o.date.startsWith(m));
   const moisMoy = moisL.length > 1 ? moisL.filter((m) => m !== moisCourant() && avecDonnees(m)) : moisL;
@@ -1229,8 +1253,64 @@ async function dessinerGraphiques() {
 $('choix-cat-graph').addEventListener('click', (e) => {
   const b = e.target.closest('[data-g]');
   if (!b) return;
-  catGraph = b.dataset.g;
+  const id = b.dataset.g;
+  if (catsGraph.includes(id)) { if (catsGraph.length > 1) catsGraph = catsGraph.filter((x) => x !== id); }
+  else catsGraph = [...catsGraph, id].slice(-MAX_CATS_GRAPH);   // au-delà de 4, la plus ancienne cède sa place
+  ecrire('gr-cats', catsGraph);
   dessinerGraphiques();
+});
+
+function dessinerProjetsParMois(ops, moisL) {
+  const d = donnees;
+  const opsP = ops.filter((o) => o.projet && moisL.includes(o.date.slice(0, 7)));
+  const parProjet = {};
+  for (const o of opsP) {
+    const x = (parProjet[o.projet] ??= { id: o.projet, nom: o.projetNom || 'Projet supprimé', total: 0, mois: {} });
+    const m = o.date.slice(0, 7);
+    x.total -= o.montant;
+    x.mois[m] = (x.mois[m] || 0) - o.montant;
+  }
+  const liste = Object.values(parProjet).filter((x) => x.total).sort((a, b) => b.total - a.total);
+  const vide = !liste.length;
+  $('cadre-g-projets').hidden = vide;
+  $('legende-projets').hidden = vide;
+  $('vide-projets').hidden = !vide;
+  if (vide) { graphs['g-projets']?.destroy(); delete graphs['g-projets']; $('totaux-projets').innerHTML = ''; $('t-projets').innerHTML = ''; return; }
+  const couleurs = seriesGraph();
+  // 4 couleurs ; avec 5 projets ou plus, les plus petits sont regroupés en gris.
+  const tete = liste.length > MAX_CATS_GRAPH ? liste.slice(0, MAX_CATS_GRAPH - 1) : liste;
+  const reste = liste.slice(tete.length);
+  const series = tete.map((x, i) => ({ ...x, couleur: couleurs[i] }));
+  if (reste.length) {
+    const autres = { id: null, nom: `Autres projets (${reste.length})`, total: 0, mois: {}, couleur: couleur('--serie-autre') };
+    for (const x of reste) { autres.total += x.total; for (const [m, v] of Object.entries(x.mois)) autres.mois[m] = (autres.mois[m] || 0) + v; }
+    series.push(autres);
+  }
+  const coul = Object.fromEntries(series.filter((x) => x.id).map((x) => [x.id, x.couleur]));
+  $('legende-projets').innerHTML = series.map((x) => `<span><i style="background:${x.couleur}"></i>${echapper(x.nom)}</span>`).join('');
+  graphique('g-projets', {
+    type: 'bar',
+    data: {
+      labels: moisL.map(moisCourtNom),
+      datasets: series.map((x) => ({ label: x.nom, data: moisL.map((m) => Math.max(x.mois[m] || 0, 0) / 100), backgroundColor: x.couleur,
+        borderColor: couleur('--surface'), borderWidth: { top: 2 }, borderSkipped: 'bottom', borderRadius: 4, maxBarThickness: 22, stack: 's' })),
+    },
+    options: (() => { const o = optionsCommunes(); o.scales.x.stacked = true; o.scales.y.stacked = true;
+      o.plugins.tooltip.filter = (c) => c.raw > 0; return o; })(),
+  });
+  const total = liste.reduce((t, x) => t + x.total, 0);
+  $('g-projets').setAttribute('aria-label', `Dépenses de projets par mois, ${fmt(total)} sur la période`);
+  $('totaux-projets').innerHTML = liste.map((x) => `<li><button data-projet-graph="${echapper(x.id)}">
+      <i style="background:${coul[x.id] || couleur('--serie-autre')}"></i><span>${echapper(x.nom)}</span><b>${fmt(x.total)}</b></button></li>`).join('')
+    + `<li class="total"><span>Total de la période</span><b>${fmt(total)}</b></li>`;
+  tableau('t-projets', ['Mois', ...series.map((x) => x.nom), 'Total'],
+    moisL.map((m) => [nomMois(m), ...series.map((x) => fmt(x.mois[m] || 0)), fmt(series.reduce((t, x) => t + (x.mois[m] || 0), 0))]));
+}
+$('totaux-projets').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-projet-graph]');
+  if (!b || !donnees.projets.some((p) => p.id === b.dataset.projetGraph)) return;
+  afficherPage('comptes');
+  ouvrirReleveProjet(b.dataset.projetGraph);
 });
 
 // ---------- prévision du solde ----------
@@ -1931,6 +2011,28 @@ function dessinerPageProjets() {
     const action = admin ? `<button class="action" data-projet="${echapper(p.id)}">Modifier</button>` : '';
     return ligne.replace(/^<li>/, `<li class="${p.archive ? 'archive' : ''}">`).replace(/<\/li>$/, `${action}</li>`);
   }).join('') || '<li class="vide">Aucun projet.</li>';
+  dessinerBilanProjets(d);
+}
+
+// Bilan : budget prévu / dépensé réellement. Terminés (archivés ou période passée) puis en cours.
+function dessinerBilanProjets(d) {
+  const termine = (p) => p.archive || p.fin < moisCourant();
+  const termines = d.projets.filter(termine).sort((a, b) => b.fin.localeCompare(a.fin));
+  const enCours = d.projets.filter((p) => !termine(p)).sort((a, b) => a.debut.localeCompare(b.debut));
+  const ligne = (p, fini) => {
+    const ecart = p.budget - p.depense;
+    const texte = fini ? (ecart >= 0 ? `−${fmt(ecart)}` : `+${fmt(-ecart)}`) : `reste ${fmt(ecart)}`;
+    return `<tr><td>${echapper(p.nom)}<small>${periode(p)}</small></td><td>${fmt(p.budget)}</td><td>${fmt(p.depense)}</td>
+      <td class="${ecart < 0 ? 'negatif' : fini ? 'positif' : ''}">${ecart < 0 && !fini ? `dépassé de ${fmt(-ecart)}` : texte}</td></tr>`;
+  };
+  const somme = (l, k) => l.reduce((t, p) => t + p[k], 0);
+  const groupe = (titre, l, fini) => (l.length ? `<tr class="groupe"><th colspan="4">${titre}</th></tr>${l.map((p) => ligne(p, fini)).join('')}
+    ${fini && l.length > 1 ? `<tr class="total"><td>Total</td><td>${fmt(somme(l, 'budget'))}</td><td>${fmt(somme(l, 'depense'))}</td>
+      <td class="${somme(l, 'depense') > somme(l, 'budget') ? 'negatif' : 'positif'}">${somme(l, 'depense') > somme(l, 'budget') ? '+' : '−'}${fmt(Math.abs(somme(l, 'budget') - somme(l, 'depense')))}</td></tr>` : ''}` : '');
+  $('bilan-projets').innerHTML = d.projets.length
+    ? `<table><thead><tr><th>Projet</th><th>Budget</th><th>Réel</th><th>Écart</th></tr></thead><tbody>${groupe('Terminés', termines, true)}${groupe('En cours', enCours, false)}</tbody></table>
+${termines.length ? '<p class="discret-texte">Écart : « + » = plus cher que prévu, « − » = moins cher.</p>' : ''}`
+    : '<p class="vide">Aucun projet.</p>';
 }
 
 // Solde du livret
@@ -2805,3 +2907,78 @@ document.querySelectorAll('.mois-courant-btn').forEach((b) => b.addEventListener
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 demarrer();
+
+// ---------- export CSV ----------
+function preparerExport(d) {
+  if (!d.categories?.length) { $('bloc-export').hidden = true; return; }
+  $('bloc-export').hidden = false;
+  const min = d.premierMois || decalerMois(moisCourant(), -12);
+  for (const id of ['export-du', 'export-au']) { $(id).min = min; $(id).max = moisCourant(); }
+  if (!$('export-au').value) { $('export-au').value = moisCourant(); $('export-du').value = `${moisCourant().slice(0, 4)}-01` < min ? min : `${moisCourant().slice(0, 4)}-01`; }
+  const garder = (id, html) => { const v = $(id).value; $(id).innerHTML = html; if ([...$(id).options].some((o) => o.value === v)) $(id).value = v; };
+  garder('export-cat', '<option value="">Toutes</option><option value="__aclasser">À classer</option>'
+    + d.categories.map((c) => `<option value="${echapper(c.id)}">${echapper(c.nom)}</option>`).join(''));
+  garder('export-projet', '<option value="">Toutes les opérations</option><option value="__sans">Hors projets</option><option value="__tous">Tous les projets</option>'
+    + [...d.projets].sort((a, b) => b.debut.localeCompare(a.debut)).map((p) => `<option value="${echapper(p.id)}">${echapper(p.nom)}</option>`).join(''));
+  chargerHistorique().then(majSuggestionsTags).catch(() => {});
+  $('export-resume').textContent = '';
+}
+$('form-export').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-export]');
+  if (!b) return;
+  const m = moisCourant(), an = m.slice(0, 4), min = $('export-du').min;
+  const [du, au] = { mois: [m, m], 3: [decalerMois(m, -2), m], annee: [`${an}-01`, m], 'annee-1': [`${an - 1}-01`, `${an - 1}-12`], tout: [min, m] }[b.dataset.export];
+  $('export-du').value = du < min ? min : du;
+  $('export-au').value = au;
+});
+const champCsv = (v) => { const t = v == null ? '' : String(v); return /[";\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+const montantCsv = (c) => (c / 100).toFixed(2).replace('.', ',');
+$('form-export').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const d = donnees;
+  let du = $('export-du').value, au = $('export-au').value;
+  if (du > au) [du, au] = [au, du];
+  $('export-resume').textContent = 'Préparation…';
+  let r;
+  try { r = await api(`/api/historique?depuis=${du}`); } catch (err) { $('export-resume').textContent = err.message; return; }
+  preparerRegles(d);
+  const sens = $('export-sens').value, cat = $('export-cat').value, projet = $('export-projet').value;
+  const tag = $('export-tag').value.trim() ? nettoyerTag($('export-tag').value) : '';
+  const epargne = $('export-epargne').checked;
+  const types = Object.fromEntries(TYPES);
+  const ops = r.operations.map((o) => enrichir(o, d)).filter((o) => {
+    const m = o.date.slice(0, 7);
+    if (m < du || m > au) return false;
+    if (o.epargne && !epargne) return false;
+    if (sens === 'depenses' && o.montant >= 0) return false;
+    if (sens === 'revenus' && o.montant <= 0) return false;
+    if (cat === '__aclasser' ? o.cat || o.projet || o.epargne : cat && o.cat !== cat) return false;
+    if (projet === '__sans' ? o.projet : projet === '__tous' ? !o.projet : projet && o.projet !== projet) return false;
+    if (tag && !(o.tagsListe || []).includes(tag)) return false;
+    return true;
+  }).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  if (!ops.length) { $('export-resume').textContent = 'Aucune opération ne correspond à ces filtres.'; return; }
+  const comptes = Object.fromEntries(d.comptes.map((c) => [c.id, c.nom]));
+  const entetes = ['Date', 'Date de débit', 'Mois', 'Libellé', 'Contrepartie', 'Montant', 'Catégorie', 'Type de catégorie', 'Projet', 'Tags', 'Commentaire', 'Carte', 'Compte', 'Statut'];
+  const lignes = ops.map((o) => {
+    const c = d.categories.find((x) => x.id === o.cat);
+    return [o.date, o.date_compta || o.date, o.date.slice(0, 7), o.libelle, o.contrepartie, montantCsv(o.montant),
+      o.epargne ? 'Épargne' : c?.nom || 'À classer', o.epargne ? '' : types[c?.type] || '', o.projetNom || '', (o.tagsListe || []).join(' '), o.commentaire || '',
+      o.carte ? nomCarte(d, o.carte) : '', comptes[o.compte] || '', o.statut === 'AVNR' ? 'Carte, pas encore débitée' : 'Débitée'];
+  });
+  // Point-virgule et virgule décimale : ce qu'Excel attend en français. BOM pour les accents.
+  const csv = '﻿' + [entetes, ...lignes].map((l) => l.map(champCsv).join(';')).join('\r\n');
+  const nom = `budget-${du}${au !== du ? `_${au}` : ''}.csv`;
+  const fichier = new File([csv], nom, { type: 'text/csv' });
+  const total = ops.reduce((t, o) => t + o.montant, 0);
+  $('export-resume').textContent = `${ops.length} opération${ops.length > 1 ? 's' : ''} · total ${fmtSigne(total)}`;
+  // iPhone : la feuille de partage (Fichiers, Mail, Claude…) ; ailleurs, un téléchargement.
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (ios && navigator.canShare?.({ files: [fichier] })) {
+    try { await navigator.share({ files: [fichier], title: nom }); return; } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(fichier);
+  const a = Object.assign(document.createElement('a'), { href: url, download: nom });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+});

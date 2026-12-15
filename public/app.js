@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 42;
+const VERSION_APP = 43;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -999,6 +999,18 @@ const rechercheActive = () => $('recherche').value.trim() || filtre === 'carte';
 let minuterieRecherche = null;
 $('recherche').addEventListener('input', () => { clearTimeout(minuterieRecherche); minuterieRecherche = setTimeout(rechercher, 200); });
 
+// « 45 » → de 45,00 à 45,99 € ; « 45,9 » → de 45,90 à 45,99 € ; « 45,90 » → 45,90 € pile.
+// Signe, symbole €, espaces des milliers (« 1 234 ») et point ou virgule acceptés.
+function plageMontant(q) {
+  const t = q.replace(/[\s\u00a0\u202f€+-]|EUR/g, '');
+  const m = /^(\d+)(?:[.,](\d{0,2}))?$/.exec(t);
+  if (!m || !/\d/.test(q)) return null;
+  const euros = Number(m[1]) * 100, dec = m[2] || '';
+  if (dec.length === 2) return [euros + Number(dec), euros + Number(dec)];
+  if (dec.length === 1) return [euros + Number(dec) * 10, euros + Number(dec) * 10 + 9];
+  return [euros, euros + 99];
+}
+
 async function rechercher() {
   const actif = rechercheActive();
   $('resultats').hidden = !actif;
@@ -1008,16 +1020,17 @@ async function rechercher() {
   try { await chargerHistorique(); } catch (e) { $('resultats-resume').textContent = e.message; return; }
   const d = donnees;
   const q = normaliser($('recherche').value);
-  const montantCherche = /^\d+([.,]\d{1,2})?$/.test(q) ? Math.round(Number(q.replace(',', '.')) * 100) : null;
+  const plage = plageMontant(q);
   const res = opsHistorique().filter((o) => {
     if (!passeFiltre(o)) return false;
     if (!q) return true;
-    if (montantCherche !== null && Math.abs(o.montant) === montantCherche) return true;
+    // Un nombre seul cherche un montant, jamais un bout de libellé (numéros de carte, dates…).
+    if (plage) return Math.abs(o.montant) >= plage[0] && Math.abs(o.montant) <= plage[1];
     return normaliser(`${o.libelle} ${o.contrepartie || ''} ${o.commentaire || ''} ${(o.tagsListe || []).join(' ')}`).includes(q);
   });
   const total = res.reduce((t, o) => t + o.montant, 0);
   $('resultats-resume').textContent = res.length
-    ? `${res.length} opération${res.length > 1 ? 's' : ''}${filtre === 'carte' ? '' : ' sur 12 mois'}${filtre !== 'toutes' ? ` (${nomFiltre(d)})` : ''} · total ${fmtSigne(total)}`
+    ? `${plage ? `Montant ${plage[0] === plage[1] ? fmt(plage[0]) : `de ${fmt(plage[0])} à ${fmt(plage[1])}`} · ` : ''}${res.length} opération${res.length > 1 ? 's' : ''}${filtre === 'carte' ? '' : ' sur 12 mois'}${filtre !== 'toutes' ? ` (${nomFiltre(d)})` : ''} · total ${fmtSigne(total)}`
     : 'Aucune opération ne correspond.';
   opsAffichees.clear();
   let html = '', moisCourantRes = null;

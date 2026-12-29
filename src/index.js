@@ -150,9 +150,31 @@ async function router(req, env) {
     if (ops.length) await env.DB.batch(ops);
     return repondre({ ok: true });
   }
+  // Actions en masse sur une sélection d'opérations. Ouvert à toute la famille.
+  if (p === '/api/operations/masse' && req.method === 'POST') {
+    const c = await req.json();
+    const ids = [...new Set((Array.isArray(c.ids) ? c.ids : []).map(String))];
+    if (!ids.length) return repondre({ erreur: 'Aucune opération sélectionnée.' }, 400);
+    if (ids.length > 1000) return repondre({ erreur: 'Trop d’opérations à la fois (1 000 au plus).' }, 400);
+    const liste = JSON.stringify(ids);
+    const dans = 'id IN (SELECT value FROM json_each(?))';
+    const ops = [];
+    if ('categorie' in c) ops.push(env.DB.prepare(`UPDATE operations SET categorie = ? WHERE ${dans}`).bind(c.categorie || null, liste));
+    if ('projet' in c) ops.push(env.DB.prepare(`UPDATE operations SET projet = ? WHERE ${dans}`).bind(c.projet || '', liste));
+    if ('note' in c) ops.push(env.DB.prepare(`UPDATE operations SET note = ? WHERE ${dans}`).bind(String(c.note || '').trim().slice(0, 200) || null, liste));
+    const ajout = nettoyerTags(c.ajouterTag).split(' ')[0];
+    if (ajout) ops.push(env.DB.prepare(`UPDATE operations SET tags = trim(coalesce(tags, '') || ' ' || ?)
+      WHERE ${dans} AND (' ' || coalesce(tags, '') || ' ') NOT LIKE '% ' || ? || ' %'`).bind(ajout, liste, ajout));
+    const retrait = nettoyerTags(c.retirerTag).split(' ')[0];
+    if (retrait) ops.push(env.DB.prepare(`UPDATE operations SET tags = NULLIF(trim(replace(' ' || tags || ' ', ' ' || ? || ' ', ' ')), '')
+      WHERE ${dans} AND (' ' || coalesce(tags, '') || ' ') LIKE '% ' || ? || ' %'`).bind(retrait, liste, retrait));
+    if (!ops.length) return repondre({ erreur: 'Rien à appliquer.' }, 400);
+    const r = await env.DB.batch(ops);
+    return repondre({ ok: true, nombre: Math.max(...r.map((x) => x.meta?.changes ?? 0)) });
+  }
   // Règle « toujours classer ce commerçant dans… ». Ouvert à toute la famille.
   if (p === '/api/regles' && req.method === 'POST') {
-    // Une règle peut fixer la catégorie, le commentaire, ou les deux. Ce qui n'est pas fourni
+    // Une règle peut fixer la catégorie, le commentaire, des tags, ou plusieurs à la fois. Ce qui n'est pas fourni
     // reprend la valeur de la règle existante pour ce motif.
     const corps = await req.json();
     const mo = normaliser(corps.motif);
@@ -160,13 +182,15 @@ async function router(req, env) {
     // Montant facultatif (centimes, valeur absolue) : la règle ne vaut que pour ce montant exact.
     const montant = Number.isFinite(Number(corps.montant)) && Number(corps.montant) > 0 ? Math.round(Math.abs(Number(corps.montant))) : null;
     const memeRegle = "motif = ? AND source = 'perso' AND COALESCE(montant, -1) = COALESCE(?, -1)";
-    const ancienne = await env.DB.prepare(`SELECT categorie, note FROM regles WHERE ${memeRegle}`).bind(mo, montant).first();
+    const ancienne = await env.DB.prepare(`SELECT categorie, note, tags FROM regles WHERE ${memeRegle}`).bind(mo, montant).first();
     const categorie = 'categorie' in corps ? (corps.categorie || '') : (ancienne?.categorie || '');
     const note = 'note' in corps ? (String(corps.note || '').trim().slice(0, 200) || null) : (ancienne?.note || null);
-    if (!categorie && !note) return repondre({ erreur: 'Rien à appliquer.' }, 400);
+    // Tags : ceux fournis s'ajoutent à ceux de la règle existante.
+    const tags = nettoyerTags(`${ancienne?.tags || ''} ${'tags' in corps ? corps.tags || '' : ''}`) || null;
+    if (!categorie && !note && !tags) return repondre({ erreur: 'Rien à appliquer.' }, 400);
     await env.DB.batch([
       env.DB.prepare(`DELETE FROM regles WHERE ${memeRegle}`).bind(mo, montant),
-      env.DB.prepare("INSERT INTO regles (id, motif, categorie, note, montant, source, cree) VALUES (?, ?, ?, ?, ?, 'perso', ?)").bind(crypto.randomUUID(), mo, categorie, note, montant, maintenant()),
+      env.DB.prepare("INSERT INTO regles (id, motif, categorie, note, tags, montant, source, cree) VALUES (?, ?, ?, ?, ?, ?, 'perso', ?)").bind(crypto.randomUUID(), mo, categorie, note, tags, montant, maintenant()),
     ]);
     return repondre({ ok: true, motif: mo });
   }
@@ -277,7 +301,9 @@ async function router(req, env) {
         ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, type = excluded.type, budget = excluded.budget, ordre = excluded.ordre`)
         .bind(ids[i], String(c.nom).slice(0, 40), c.type, Math.max(0, Math.round(Number(c.budget) || 0)), i)),
       env.DB.prepare(`DELETE FROM categories WHERE id NOT IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)),
-      env.DB.prepare(`DELETE FROM regles WHERE categorie NOT IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)),
+      // Catégorie supprimée : la règle la perd, et disparaît s'il ne lui reste ni commentaire ni tag.
+      env.DB.prepare(`UPDATE regles SET categorie = '' WHERE categorie != '' AND categorie NOT IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)),
+      env.DB.prepare(`DELETE FROM regles WHERE categorie = '' AND note IS NULL AND tags IS NULL`),
       env.DB.prepare(`UPDATE operations SET categorie = NULL WHERE categorie IS NOT NULL AND categorie NOT IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)),
     ]);
     return repondre({ ok: true });
@@ -491,7 +517,7 @@ async function etat(env, mois) {
     env.DB.prepare('SELECT MIN(date) AS premier FROM operations'),
     env.DB.prepare("SELECT valeur FROM reglages WHERE cle = 'synchro'"),
     env.DB.prepare('SELECT id, nom, type, budget FROM categories ORDER BY ordre'),
-    env.DB.prepare('SELECT id, motif, categorie, note, montant, source FROM regles'),
+    env.DB.prepare('SELECT id, motif, categorie, note, tags, montant, source FROM regles'),
     env.DB.prepare(`SELECT p.id, p.nom, p.budget, p.debut, p.fin, p.motif, p.archive, p.echeancier,
       COALESCE((SELECT -SUM(o.montant) FROM operations o WHERE o.projet = p.id), 0) AS depense,
       (SELECT COUNT(*) FROM operations o WHERE o.projet = p.id) AS nombre

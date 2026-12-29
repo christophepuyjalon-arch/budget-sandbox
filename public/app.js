@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 43;
+const VERSION_APP = 44;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -139,7 +139,7 @@ let reglesPretes = null;
 function preparerRegles(d) {
   const cats = new Set(d.categories.map((c) => c.id));
   reglesPretes = d.regles
-    .filter((r) => (cats.has(r.categorie) || (!r.categorie && r.note)) && r.motif.trim())
+    .filter((r) => (cats.has(r.categorie) || (!r.categorie && (r.note || r.tags))) && r.motif.trim())
     .map((r) => ({ ...r, re: new RegExp(`(^|[^A-Z])${echapperRegex(sansPonctuation(r.motif))}S?(?=[^A-Z]|$)`) }))
     // Tes règles d'abord, puis le motif le plus long (le plus précis).
     .sort((a, b) => (a.source === 'perso' ? 0 : 1) - (b.source === 'perso' ? 0 : 1)
@@ -154,6 +154,15 @@ function noteDe(o) {
   const texte = sansPonctuation(`${o.libelle} ${o.contrepartie || ''}`);
   for (const r of reglesPretes) if (r.note && regleVaut(r, o, texte)) return r.note;
   return null;
+}
+
+// Tags posés par les règles : ceux de toutes les règles qui correspondent.
+function tagsRegleDe(o) {
+  if (!reglesPretes) return [];
+  const texte = sansPonctuation(`${o.libelle} ${o.contrepartie || ''}`);
+  const l = [];
+  for (const r of reglesPretes) if (r.tags && regleVaut(r, o, texte)) l.push(...r.tags.split(' ').filter(Boolean));
+  return l;
 }
 
 function categorieDe(o, d) {
@@ -519,7 +528,9 @@ function htmlOp(o, d, avecDate = false) {
   const detail = [avecDate ? new Date(`${o.date}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : null,
     o.contrepartie && o.contrepartie !== o.libelle ? o.contrepartie : null,
     o.carte ? nomCarte(d, o.carte) : nomCompte].filter(Boolean).join(' · ');
-  return `<button class="op ${o.statut === 'PDNG' ? 'encours' : o.statut === 'AVNR' ? 'adebiter' : ''}" data-op="${echapper(o.id)}">
+  const choisie = selection?.has(o.id);
+  if (choisie) selection.set(o.id, o);
+  return `<button class="op ${o.statut === 'PDNG' ? 'encours' : o.statut === 'AVNR' ? 'adebiter' : ''} ${choisie ? 'choisie' : ''}" data-op="${echapper(o.id)}"${selection ? ` aria-pressed="${!!choisie}"` : ''}>
     <span class="libelle">${echapper(o.libelle)}</span>
     <span class="montant ${o.montant > 0 ? 'positif' : ''}">${fmtSigne(o.montant)}</span>
     ${o.commentaire ? `<span class="note">${echapper(o.commentaire)}</span>` : ''}
@@ -601,11 +612,159 @@ $('puces-filtre').addEventListener('click', (e) => {
 $('operations').addEventListener('click', (e) => {
   if (e.target.closest('[data-filtre]')) { choisirFiltre(''); return; }
   const b = e.target.closest('[data-op]');
-  if (b) ouvrirFiche(opsAffichees.get(b.dataset.op));
+  if (b) clicOperation(b);
 });
 
+// ---------- sélection et actions en masse ----------
+// selection : null hors mode sélection, sinon identifiant → opération.
+let selection = null, appuiLong = null, clicIgnore = false;
+function clicOperation(b) {
+  if (clicIgnore) { clicIgnore = false; return; }
+  if (selection) basculerSelection(b);
+  else ouvrirFiche(opsAffichees.get(b.dataset.op));
+}
+function entrerSelection() {
+  selection = new Map();
+  document.body.classList.add('en-selection');
+  $('barre-selection').hidden = false;
+  $('btn-selection').textContent = 'Terminer';
+  $('btn-selection').setAttribute('aria-pressed', 'true');
+  document.querySelectorAll('#page-operations [data-op]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+  majResumeSelection();
+}
+function quitterSelection() {
+  if (!selection) return;
+  selection = null;
+  document.body.classList.remove('en-selection');
+  $('barre-selection').hidden = true;
+  $('btn-selection').textContent = 'Sélectionner';
+  $('btn-selection').setAttribute('aria-pressed', 'false');
+  document.querySelectorAll('#page-operations [data-op]').forEach((x) => { x.classList.remove('choisie'); x.removeAttribute('aria-pressed'); });
+}
+function basculerSelection(b) {
+  const id = b.dataset.op, o = opsAffichees.get(id);
+  if (!o) return;
+  if (selection.has(id)) selection.delete(id); else selection.set(id, o);
+  b.classList.toggle('choisie', selection.has(id));
+  b.setAttribute('aria-pressed', String(selection.has(id)));
+  majResumeSelection();
+}
+const opsVisibles = () => [...document.querySelectorAll('#page-operations [data-op]')].filter((x) => x.offsetParent).map((x) => x.dataset.op);
+function majResumeSelection() {
+  const n = selection.size;
+  const total = [...selection.values()].reduce((t, o) => t + o.montant, 0);
+  $('sel-resume').innerHTML = n ? `<b>${n}</b> sélectionnée${n > 1 ? 's' : ''} · ${fmtSigne(total)}` : 'Touche les opérations à modifier';
+  const visibles = opsVisibles();
+  $('sel-tout').textContent = visibles.length && visibles.every((id) => selection.has(id)) ? 'Tout désélectionner' : 'Tout sélectionner';
+  document.querySelectorAll('[data-masse]').forEach((x) => { x.disabled = !n; });
+}
+$('btn-selection').addEventListener('click', () => (selection ? quitterSelection() : entrerSelection()));
+$('sel-fermer').addEventListener('click', quitterSelection);
+$('sel-tout').addEventListener('click', () => {
+  const visibles = opsVisibles();
+  const tout = visibles.every((id) => selection.has(id));
+  for (const id of visibles) { if (tout) selection.delete(id); else selection.set(id, opsAffichees.get(id)); }
+  document.querySelectorAll('#page-operations [data-op]').forEach((x) => { x.classList.toggle('choisie', selection.has(x.dataset.op)); x.setAttribute('aria-pressed', String(selection.has(x.dataset.op))); });
+  majResumeSelection();
+});
+// Appui long sur une opération : passe en mode sélection avec elle.
+$('page-operations').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('[data-op]');
+  if (!b || selection) return;
+  clearTimeout(appuiLong);
+  appuiLong = setTimeout(() => { entrerSelection(); basculerSelection(b); clicIgnore = true; navigator.vibrate?.(20); }, 550);
+});
+for (const ev of ['pointerup', 'pointercancel', 'pointermove']) {
+  $('page-operations').addEventListener(ev, (e) => { if (ev !== 'pointermove' || Math.abs(e.movementY) + Math.abs(e.movementX) > 4) clearTimeout(appuiLong); });
+}
+$('page-operations').addEventListener('contextmenu', (e) => { if (e.target.closest('[data-op]')) e.preventDefault(); });
+
+let masseAction = null, masseChoix = null;
+const TITRES_MASSE = { categorie: 'Ranger dans une catégorie', projet: 'Rattacher à un projet', ajouterTag: 'Ajouter un tag', retirerTag: 'Retirer un tag', note: 'Commentaire' };
+$('barre-selection').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-masse]');
+  if (b && selection?.size) ouvrirMasse(b.dataset.masse);
+});
+function ouvrirMasse(action) {
+  const d = donnees;
+  const ops = [...selection.values()];
+  masseAction = action;
+  masseChoix = null;
+  $('masse-titre').textContent = TITRES_MASSE[action];
+  $('masse-sous-titre').textContent = `${ops.length} opération${ops.length > 1 ? 's' : ''} · ${fmtSigne(ops.reduce((t, o) => t + o.montant, 0))}`;
+  $('masse-ok').hidden = false;
+  let html = '';
+  if (action === 'categorie') {
+    html = `<div class="puces" role="radiogroup" aria-label="Catégorie">${d.categories.map((c) => `<button type="button" role="radio" aria-checked="false" data-choix="${echapper(c.id)}">${echapper(c.nom)}</button>`).join('')}
+      <button type="button" role="radio" aria-checked="false" data-choix="">Automatique (règles)</button></div>
+      <p class="discret-texte">« Automatique » efface le choix fait à la main : les règles de classement s’appliquent de nouveau.</p>`;
+  } else if (action === 'projet') {
+    html = `<label for="masse-projet">Projet</label><select id="masse-projet"><option value="">Aucun projet (retirer)</option>
+      ${d.projets.filter((p) => !p.archive).map((p) => `<option value="${echapper(p.id)}">${echapper(p.nom)}</option>`).join('')}</select>
+      <p class="discret-texte">Une dépense rattachée à un projet sort des budgets du mois : elle est financée par le livret.</p>`;
+  } else if (action === 'ajouterTag') {
+    const connus = tousLesTags().slice(0, 10);
+    html = `<label for="masse-tag">Tag</label><input id="masse-tag" placeholder="#paris" autocapitalize="none" autocomplete="off" list="tags-connus">
+      ${connus.length ? `<div class="puces petites suggestions">${connus.map((t) => `<button type="button" data-remplir="${echapper(t)}">${echapper(t)}</button>`).join('')}</div>` : ''}`;
+  } else if (action === 'retirerTag') {
+    const compte = {};
+    for (const o of ops) for (const t of String(o.tags || '').split(' ').filter(Boolean)) compte[t] = (compte[t] || 0) + 1;
+    const liste = Object.entries(compte).sort((a, b) => b[1] - a[1]);
+    html = liste.length
+      ? `<div class="puces" role="radiogroup" aria-label="Tag à retirer">${liste.map(([t, n]) => `<button type="button" role="radio" aria-checked="false" data-choix="${echapper(t)}">${echapper(t)} <small>${n}</small></button>`).join('')}</div>`
+      : '<p class="vide">Aucune de ces opérations n’a de tag posé à la main.</p>';
+    html += '<p class="discret-texte">Les tags venus d’un commentaire ou d’une règle se retirent là où ils sont écrits.</p>';
+    $('masse-ok').hidden = !liste.length;
+  } else if (action === 'note') {
+    const notes = [...new Set(ops.map((o) => o.note || ''))];
+    html = `<label for="masse-note">Commentaire</label><input id="masse-note" maxlength="200" value="${notes.length === 1 ? echapper(notes[0]) : ''}" placeholder="ex. Week-end à Paris">
+      <p class="discret-texte">Remplace le commentaire saisi sur ces opérations. Laisse vide pour l’effacer.</p>`;
+  }
+  $('masse-contenu').innerHTML = html;
+  $('dlg-masse').showModal();
+}
+$('masse-contenu').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-choix]');
+  if (c) {
+    masseChoix = c.dataset.choix;
+    $('masse-contenu').querySelectorAll('[data-choix]').forEach((x) => x.setAttribute('aria-checked', String(x === c)));
+  }
+  const r = e.target.closest('[data-remplir]');
+  if (r) $('masse-tag').value = r.dataset.remplir;
+});
+$('form-masse').addEventListener('submit', (e) => {
+  if (e.submitter?.value !== 'ok') return;
+  const manque = ['categorie', 'retirerTag'].includes(masseAction) ? masseChoix === null
+    : masseAction === 'ajouterTag' ? !nettoyerTag($('masse-tag').value) : false;
+  if (manque) { e.preventDefault(); alert(masseAction === 'ajouterTag' ? 'Écris le tag à ajouter.' : 'Choisis d’abord une option.'); }
+});
+$('dlg-masse').addEventListener('close', async () => {
+  if ($('dlg-masse').returnValue !== 'ok' || !selection?.size) return;
+  const corps = { ids: [...selection.keys()] };
+  if (masseAction === 'categorie') corps.categorie = masseChoix || null;
+  if (masseAction === 'projet') corps.projet = $('masse-projet').value;
+  if (masseAction === 'ajouterTag') corps.ajouterTag = nettoyerTag($('masse-tag').value);
+  if (masseAction === 'retirerTag') corps.retirerTag = masseChoix;
+  if (masseAction === 'note') corps.note = $('masse-note').value.trim();
+  try {
+    await api('/api/operations/masse', { method: 'POST', body: JSON.stringify(corps) });
+    const n = corps.ids.length;
+    quitterSelection();
+    await charger();
+    annoncer(`${n} opération${n > 1 ? 's' : ''} modifiée${n > 1 ? 's' : ''} ✓`);
+  } catch (err) { alert(err.message); }
+});
+let minuterieAnnonce = null;
+function annoncer(texte) {
+  $('annonce').textContent = texte;
+  $('annonce').hidden = false;
+  clearTimeout(minuterieAnnonce);
+  minuterieAnnonce = setTimeout(() => { $('annonce').hidden = true; }, 2600);
+}
+
 // ---------- fiche d'une opération ----------
-let ficheOp = null, ficheCat = null;
+let ficheOp = null, ficheCat = null, ficheTagsInitiaux = [];
+const tagsAjoutesFiche = () => String(ficheOp?.tags || '').split(' ').filter((t) => t && !ficheTagsInitiaux.includes(t));
 function ouvrirFiche(o) {
   if (!o) return;
   const d = donnees;
@@ -622,6 +781,9 @@ function ouvrirFiche(o) {
   $('fiche-motif').value = motifPropose(o);
   $('fiche-note').value = o.commentaire || '';
   $('fiche-tag-nouveau').value = '';
+  ficheTagsInitiaux = String(o.tags || '').split(' ').filter(Boolean);
+  $('fiche-toujours').checked = true;
+  $('fiche-regle-tags').checked = false;
   dessinerTagsFiche();
   if (!historique) chargerHistorique().then(majSuggestionsTags).catch(() => {});
   $('fiche-montant-seul').checked = false;
@@ -651,14 +813,23 @@ $('fiche-categories').addEventListener('click', (e) => {
 });
 $('fiche-note').addEventListener('input', majBlocRegle);
 function majBlocRegle() {
+  if (!ficheOp) return;
   const cat = ficheCat !== ficheOp.cat;
   const note = $('fiche-note').value.trim() !== (ficheOp.commentaire || '');
-  $('fiche-regle').hidden = !(cat || note) || !$('fiche-motif').value;
+  const tags = tagsAjoutesFiche();
+  $('fiche-regle').hidden = !(cat || note || tags.length) || !$('fiche-motif').value;
+  $('ligne-toujours').hidden = !(cat || note);
+  // Le tag n'entre dans la règle que si on le demande : un #paris ne doit pas suivre le commerçant pour toujours.
+  $('ligne-regle-tags').hidden = !tags.length;
+  $('fiche-regle-tags-texte').textContent = `Taguer aussi ${tags.join(' ')} toutes les opérations contenant :`;
   $('fiche-toujours-texte').textContent = cat && note ? 'Même catégorie et même commentaire pour les opérations contenant :'
     : cat ? 'Toujours classer ainsi les opérations contenant :' : 'Ajouter ce commentaire aux opérations contenant :';
 }
 $('fiche').addEventListener('close', async () => {
-  if ($('fiche').returnValue !== 'ok' || !ficheOp) return;
+  if ($('fiche').returnValue !== 'ok' || !ficheOp) {
+    if (ficheOp && tagsAjoutesFiche().length) charger({ garderHistorique: true });
+    return;
+  }
   const o = ficheOp;
   const corps = {};
   if (ficheCat !== o.cat) corps.categorie = ficheCat;
@@ -668,12 +839,15 @@ $('fiche').addEventListener('close', async () => {
   const noteChange = note !== (o.commentaire || '');
   if (noteChange) corps.note = note;
   try {
-    const regle = !$('fiche-regle').hidden && $('fiche-toujours').checked && $('fiche-motif').value.trim().length >= 3;
+    const avecClassement = !$('ligne-toujours').hidden && $('fiche-toujours').checked;
+    const avecTags = !$('ligne-regle-tags').hidden && $('fiche-regle-tags').checked;
+    const regle = !$('fiche-regle').hidden && (avecClassement || avecTags) && $('fiche-motif').value.trim().length >= 3;
     if (regle) {
       const r = { motif: $('fiche-motif').value };
       if ($('fiche-montant-seul').checked) r.montant = Math.abs(o.montant);
-      if ('categorie' in corps) r.categorie = ficheCat;
-      if (noteChange) r.note = note;
+      if (avecClassement && 'categorie' in corps) r.categorie = ficheCat;
+      if (avecClassement && noteChange) r.note = note;
+      if (avecTags) r.tags = tagsAjoutesFiche().join(' ');
       await api('/api/regles', { method: 'POST', body: JSON.stringify(r) });
       // Le choix est aussi gardé sur l'opération elle-même : elle reste classée même si
       // le motif est modifié ensuite.
@@ -698,6 +872,7 @@ $('dlg-plus').addEventListener('close', () => {
   else if (v) afficherPage(v);
 });
 function afficherPage(nom) {
+  if (nom !== 'operations') quitterSelection();
   const onglet = ['graphiques', 'reglages'].includes(nom) ? 'plus' : nom;
   document.querySelectorAll('.onglets button').forEach((b) => b.classList.toggle('actif', b.dataset.page === onglet));
   for (const p of ['comptes', 'accueil', 'operations', 'projets', 'graphiques', 'reglages']) $(`page-${p}`).hidden = nom !== p;
@@ -720,7 +895,7 @@ async function dessinerReglages() {
 
   // Règles personnelles
   const perso = (d.regles || []).filter((r) => r.source === 'perso');
-  $('liste-regles').innerHTML = perso.map((r) => `<li><div>${echapper(r.motif)}<small>${r.montant ? `${fmt(r.montant)} seulement · ` : ''}${r.categorie ? `→ ${echapper(nomCategorie(d, r.categorie))}` : 'commentaire seulement'}${r.note ? ` · « ${echapper(r.note)} »` : ''}</small></div>
+  $('liste-regles').innerHTML = perso.map((r) => `<li><div>${echapper(r.motif)}<small>${r.montant ? `${fmt(r.montant)} seulement · ` : ''}${[r.categorie ? `→ ${echapper(nomCategorie(d, r.categorie))}` : '', r.note ? `« ${echapper(r.note)} »` : '', r.tags ? echapper(r.tags) : ''].filter(Boolean).join(' · ')}</small></div>
     <button class="action danger" data-regle="${echapper(r.id)}">Supprimer</button></li>`).join('') || '<li class="vide">Aucune règle personnelle pour l’instant.</li>';
 
   if (!moi?.admin) return;
@@ -1046,7 +1221,7 @@ async function rechercher() {
 }
 $('resultats-liste').addEventListener('click', (e) => {
   const b = e.target.closest('[data-op]');
-  if (b) ouvrirFiche(opsAffichees.get(b.dataset.op));
+  if (b) clicOperation(b);
 });
 
 // --- Graphiques ---
@@ -2549,6 +2724,7 @@ const nettoyerTag = (t) => {
 function tagsDe(o, commentaire) {
   const l = String(o.tags || '').split(' ').filter(Boolean);
   for (const m of String(commentaire || '').match(/#[\p{L}\p{N}_-]+/gu) || []) l.push(nettoyerTag(m));
+  l.push(...tagsRegleDe(o));
   return [...new Set(l.filter(Boolean))];
 }
 function tousLesTags() {
@@ -2560,9 +2736,11 @@ function tousLesTags() {
 function dessinerTagsFiche() {
   const o = ficheOp;
   const propres = String(o.tags || '').split(' ').filter(Boolean);
-  const duCommentaire = (o.tagsListe || []).filter((t) => !propres.includes(t));
+  const duneRegle = [...new Set(tagsRegleDe(o))].filter((t) => !propres.includes(t));
+  const duCommentaire = (o.tagsListe || []).filter((t) => !propres.includes(t) && !duneRegle.includes(t));
   $('fiche-tags').innerHTML = propres.map((t) => `<button type="button" data-retirer-tag="${echapper(t)}" aria-label="Retirer ${echapper(t)}">${echapper(t)} ×</button>`).join('')
-    + duCommentaire.map((t) => `<span class="tag-commentaire" title="Vient du commentaire">${echapper(t)}</span>`).join('')
+    + duneRegle.map((t) => `<span class="tag-commentaire" title="Vient d’une règle : modifie ou supprime la règle dans Réglages">${echapper(t)} <small>règle</small></span>`).join('')
+    + duCommentaire.map((t) => `<span class="tag-commentaire" title="Vient du commentaire">${echapper(t)} <small>commentaire</small></span>`).join('')
     || '<span class="discret-texte">Aucun tag.</span>';
   majSuggestionsTags();
 }
@@ -2589,6 +2767,7 @@ async function enregistrerTagsFiche(liste) {
     const h = historique?.operations.find((x) => x.id === o.id);
     if (h) h.tags = o.tags;
     dessinerTagsFiche();
+    majBlocRegle();
   } catch (e) { alert(e.message); }
 }
 const tagsPropres = () => String(ficheOp.tags || '').split(' ').filter(Boolean);

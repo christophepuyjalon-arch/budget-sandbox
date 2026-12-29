@@ -521,3 +521,35 @@ body.projection #conseil { display: none; }
 .raccourcis-export { margin: 8px 0 4px; }
 #form-export .deux > div { min-width: 0; }
 #form-export input[type="month"] { width: 100%; min-width: 0; box-sizing: border-box; }
+
+/* Sélection et actions en masse */
+.entete .petit-bouton { min-height: 36px; padding: 4px 14px; font-size: 15px; width: auto; margin: 0; }
+button.lien { background: none; border: 0; padding: 6px 4px; color: var(--accent); font-size: 15px; font-weight: 600; min-height: 0; width: auto; }
+#page-operations button.op { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.en-selection #page-operations button.op { position: relative; padding-left: 36px; }
+body.en-selection #page-operations button.op::before {
+  content: ''; position: absolute; left: 4px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px;
+  border: 2px solid var(--encre-2); border-radius: 6px; box-sizing: border-box; background: var(--surface);
+}
+body.en-selection #page-operations button.op.choisie { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+body.en-selection #page-operations button.op.choisie::before {
+  border-color: var(--accent); background: var(--accent)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+body.en-selection main { padding-bottom: calc(200px + env(safe-area-inset-bottom, 0px)); }
+.barre-selection {
+  position: fixed; left: 0; right: 0; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); z-index: 19;
+  background: var(--surface); border-top: 1px solid var(--filet); box-shadow: 0 -4px 14px rgb(0 0 0 / .08);
+  padding: 8px 16px 10px; max-width: 720px; margin: 0 auto;
+}
+.sel-haut { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.sel-haut span { flex: 1; min-width: 0; }
+.sel-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sel-actions button { flex: 1 1 auto; min-height: 40px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--filet); background: var(--fond); color: var(--encre); font-size: 15px; width: auto; }
+.sel-actions button:disabled { opacity: .45; }
+.annonce {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  background: var(--encre); color: var(--fond); padding: 10px 16px; border-radius: 999px; font-size: 15px; max-width: calc(100% - 32px);
+}
+.tag-commentaire small { font-size: 11px; opacity: .8; }
+#dlg-masse .puces button small { color: var(--encre-2); }

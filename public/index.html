@@ -193,7 +193,7 @@
 
 <!-- ===== Opérations ===== -->
 <div id="page-operations" class="page" hidden>
-  <header class="entete"><h1>Opérations</h1></header>
+  <header class="entete"><h1>Opérations</h1><button id="btn-selection" class="secondaire petit-bouton" aria-pressed="false">Sélectionner</button></header>
   <div class="recherche" role="search">
     <input id="recherche" type="search" placeholder="Rechercher : libellé, commentaire, montant…" aria-label="Rechercher dans toutes les opérations" autocomplete="off">
   </div>
@@ -215,6 +215,20 @@
     <div><span class="etiquette">Écart</span><b id="ecart">–</b></div>
   </div>
   <div id="operations" class="operations"></div>
+  </div>
+  <div id="barre-selection" class="barre-selection" hidden role="region" aria-label="Opérations sélectionnées">
+    <div class="sel-haut">
+      <span id="sel-resume" aria-live="polite">0 sélectionnée</span>
+      <button type="button" id="sel-tout" class="lien">Tout sélectionner</button>
+      <button type="button" id="sel-fermer" class="lien">Terminer</button>
+    </div>
+    <div class="sel-actions">
+      <button type="button" data-masse="categorie">Catégorie</button>
+      <button type="button" data-masse="projet">Projet</button>
+      <button type="button" data-masse="ajouterTag">+ Tag</button>
+      <button type="button" data-masse="retirerTag">− Tag</button>
+      <button type="button" data-masse="note">Commentaire</button>
+    </div>
   </div>
 </div>
 
@@ -506,7 +520,8 @@
       <div id="fiche-tags-suggestions" class="puces petites suggestions"></div>
     </div>
     <div id="fiche-regle" class="fiche-regle" hidden>
-      <label class="case"><input type="checkbox" id="fiche-toujours" checked> <span id="fiche-toujours-texte">Faire de même pour les opérations contenant :</span></label>
+      <label class="case" id="ligne-toujours"><input type="checkbox" id="fiche-toujours" checked> <span id="fiche-toujours-texte">Faire de même pour les opérations contenant :</span></label>
+      <label class="case" id="ligne-regle-tags"><input type="checkbox" id="fiche-regle-tags"> <span id="fiche-regle-tags-texte">Taguer aussi les opérations contenant :</span></label>
       <input id="fiche-motif" maxlength="60" aria-label="Motif">
       <label class="case"><input type="checkbox" id="fiche-montant-seul"> <span id="fiche-montant-seul-texte">Seulement pour ce montant</span></label>
     </div>
@@ -535,6 +550,18 @@
 </dialog>
 
 <!-- ===== Opération prévue ===== -->
+<dialog id="dlg-masse" class="fiche">
+  <form method="dialog" id="form-masse">
+    <h2 id="masse-titre"></h2>
+    <p id="masse-sous-titre" class="discret-texte"></p>
+    <div id="masse-contenu"></div>
+    <div class="deux boutons">
+      <button value="annuler" class="secondaire" formnovalidate>Annuler</button>
+      <button value="ok" class="principal" id="masse-ok">Appliquer</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlg-prevu" class="fiche">
   <form method="dialog" id="form-prevu">
     <h2>Opération prévue</h2>
@@ -616,6 +643,7 @@
 </dialog>
 
 <datalist id="tags-connus"></datalist>
+<div id="annonce" class="annonce" role="status" hidden></div>
 
 <!-- ===== Guide rapide ===== -->
 <dialog id="dlg-guide" class="fiche guide">

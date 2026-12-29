@@ -79,6 +79,10 @@ const EVOLUTIONS = [
   [9, (db) => [
     db.prepare('ALTER TABLE operations ADD COLUMN tags TEXT'),
   ]],
+  // 10 : tags posés par les règles de classement.
+  [10, (db) => [
+    db.prepare('ALTER TABLE regles ADD COLUMN tags TEXT'),
+  ]],
 ];
 
 let pret = null;

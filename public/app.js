@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 44;
+const VERSION_APP = 45;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -545,6 +545,8 @@ function passeFiltre(o) {
   if (filtre === 'carte-mois') return o.carte === filtreCat;
   if (filtre === 'aclasser') return !o.cat && !o.projet && !o.epargne;
   if (filtre === 'projet') return o.projet === filtreCat;
+  if (filtre === 'horsprojet') return !o.projet;
+  if (filtre === 'dansprojet') return !!o.projet;
   if (filtre === 'categorie') return filtreCat === 'revenus' ? o.cat === 'revenus' && !o.projet : o.cat === filtreCat && !o.projet && !o.epargne;
   return true;
 }
@@ -552,13 +554,17 @@ function nomFiltre(d) {
   if (filtre === 'carte') return `${nomCarte(d, filtreCat)} · à débiter`;
   if (filtre === 'carte-mois') return `${nomCarte(d, filtreCat)} · achats du mois`;
   if (filtre === 'aclasser') return 'À classer';
+  if (filtre === 'horsprojet') return 'Hors projets';
+  if (filtre === 'dansprojet') return 'Dans un projet';
   if (filtre === 'projet') return `Projet · ${d.projets.find((p) => p.id === filtreCat)?.nom || ''}`;
   return nomCategorie(d, filtreCat);
 }
-const cleFiltre = () => (filtre === 'toutes' ? '' : filtre === 'aclasser' ? 'a' : `${{ projet: 'p', carte: 'k', 'carte-mois': 'm' }[filtre] || 'c'}:${filtreCat}`);
+const cleFiltre = () => (filtre === 'toutes' ? '' : filtre === 'aclasser' ? 'a' : filtre === 'horsprojet' ? 'h' : filtre === 'dansprojet' ? 'd' : `${{ projet: 'p', carte: 'k', 'carte-mois': 'm' }[filtre] || 'c'}:${filtreCat}`);
 function choisirFiltre(cle) {
   if (!cle) filtre = 'toutes';
   else if (cle === 'a') filtre = 'aclasser';
+  else if (cle === 'h') filtre = 'horsprojet';
+  else if (cle === 'd') filtre = 'dansprojet';
   else { filtre = { p: 'projet', k: 'carte', m: 'carte-mois' }[cle[0]] || 'categorie'; filtreCat = cle.slice(2); }
   rechercher();
   dessiner();
@@ -574,7 +580,8 @@ function dessinerPuces(d, k) {
   const categories = d.categories.map((c) => [`c:${c.id}`, c.nom, parCat[c.id] || 0])
     .filter(([, , v], i) => v || ['enveloppe', 'fixe'].includes(d.categories[i].type))
     .sort((a, b) => (horsBudget(a) - horsBudget(b)) || Math.abs(b[2]) - Math.abs(a[2]));
-  const projets = d.projets.filter((x) => !x.archive).map((p) => [`p:${p.id}`, `Projet · ${p.nom}`, null]);
+  const projets = d.projets.length ? [['h', 'Hors projets', null], ['d', 'Dans un projet', null],
+    ...d.projets.filter((x) => !x.archive).map((p) => [`p:${p.id}`, `Projet · ${p.nom}`, null])] : [];
   // Cartes : achats du mois affiché (débités ou non, avec le total) et paiements encore à débiter.
   const cartes = [];
   const parCarteMois = {};
@@ -590,10 +597,10 @@ function dessinerPuces(d, k) {
   const base = [['', 'Toutes', null], ['a', `À classer${k.aClasser ? ` · ${k.aClasser}` : ''}`, null]];
   const tout = [...categories, ...projets, ...cartes];
   if (!pucesEtendues) {
-    const principales = categories.slice(0, 4);
+    const principales = [...(rechercheActive() && filtre !== 'carte' ? projets.slice(0, 2) : []), ...categories.slice(0, 4)];
     const actifEnPlus = tout.find(([cle]) => cle === actif && !principales.some(([c]) => c === cle));
     const visibles = [...base, ...principales, ...(actifEnPlus ? [actifEnPlus] : [])];
-    const reste = tout.length - principales.length - (actifEnPlus ? 1 : 0);
+    const reste = tout.length - principales.filter((p) => tout.includes(p)).length - (actifEnPlus ? 1 : 0);
     $('puces-filtre').innerHTML = visibles.map(bouton).join('')
       + (reste > 0 ? `<button class="plus-puces" data-etendre="1">+ ${reste} autre${reste > 1 ? 's' : ''}</button>` : '');
     return;
@@ -1188,24 +1195,30 @@ function plageMontant(q) {
 
 async function rechercher() {
   const actif = rechercheActive();
+  if (donnees?.categories && calcul) dessinerPuces(donnees, calcul);
   $('resultats').hidden = !actif;
   $('vue-mois').hidden = !!actif;
   if (!actif) return;
   $('resultats-resume').textContent = 'Recherche dans les 12 derniers mois…';
   try { await chargerHistorique(); } catch (e) { $('resultats-resume').textContent = e.message; return; }
   const d = donnees;
-  const q = normaliser($('recherche').value);
+  // « -mot » exclut ; « -45 » reste un montant.
+  const mots = normaliser($('recherche').value).split(' ').filter(Boolean);
+  const exclus = mots.filter((m) => /^-[^\d\s]/.test(m) && m.length > 1).map((m) => m.slice(1));
+  const q = mots.filter((m) => !(/^-[^\d\s]/.test(m) && m.length > 1)).join(' ');
   const plage = plageMontant(q);
   const res = opsHistorique().filter((o) => {
     if (!passeFiltre(o)) return false;
+    const texte = normaliser(`${o.libelle} ${o.contrepartie || ''} ${o.commentaire || ''} ${(o.tagsListe || []).join(' ')}`);
+    if (exclus.some((m) => texte.includes(m))) return false;
     if (!q) return true;
     // Un nombre seul cherche un montant, jamais un bout de libellé (numéros de carte, dates…).
     if (plage) return Math.abs(o.montant) >= plage[0] && Math.abs(o.montant) <= plage[1];
-    return normaliser(`${o.libelle} ${o.contrepartie || ''} ${o.commentaire || ''} ${(o.tagsListe || []).join(' ')}`).includes(q);
+    return texte.includes(q);
   });
   const total = res.reduce((t, o) => t + o.montant, 0);
   $('resultats-resume').textContent = res.length
-    ? `${plage ? `Montant ${plage[0] === plage[1] ? fmt(plage[0]) : `de ${fmt(plage[0])} à ${fmt(plage[1])}`} · ` : ''}${res.length} opération${res.length > 1 ? 's' : ''}${filtre === 'carte' ? '' : ' sur 12 mois'}${filtre !== 'toutes' ? ` (${nomFiltre(d)})` : ''} · total ${fmtSigne(total)}`
+    ? `${plage ? `Montant ${plage[0] === plage[1] ? fmt(plage[0]) : `de ${fmt(plage[0])} à ${fmt(plage[1])}`} · ` : ''}${res.length} opération${res.length > 1 ? 's' : ''}${filtre === 'carte' ? '' : ' sur 12 mois'}${filtre !== 'toutes' ? ` (${nomFiltre(d)})` : ''}${exclus.length ? ` · sauf ${exclus.map((m) => `« ${m.toLowerCase()} »`).join(', ')}` : ''} · total ${fmtSigne(total)}`
     : 'Aucune opération ne correspond.';
   opsAffichees.clear();
   let html = '', moisCourantRes = null;

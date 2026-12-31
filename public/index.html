@@ -359,7 +359,8 @@
 
 <!-- ===== Réglages ===== -->
 <div id="page-reglages" class="page" hidden>
-  <header class="entete"><h1>Réglages</h1></header>
+  <header class="entete"><button id="retour-reglages" class="retour" hidden aria-label="Retour aux réglages">‹ Réglages</button><h1 id="titre-reglages">Réglages</h1></header>
+  <nav id="sommaire-reglages" class="sommaire" aria-label="Rubriques des réglages"></nav>
 
   <section class="bloc" id="bloc-budgets" hidden>
     <h2>Budgets du mois</h2>
@@ -372,7 +373,7 @@
 
   <section class="bloc" id="bloc-tresorerie" hidden>
     <h2>Trésorerie</h2>
-    <p class="discret-texte">Le niveau de trésorerie (écran Aujourd’hui) compare le solde prévu du compte joint à ces deux seuils.</p>
+    <p class="discret-texte">Le Pilotage compare le creux prévu du compte joint à ton objectif et au découvert autorisé.</p>
     <div class="deux">
       <div><label for="treso-coussin">Coussin de sécurité (€)</label><input id="treso-coussin" type="number" inputmode="decimal" step="50"></div>
       <div><label for="treso-decouvert">Découvert autorisé (€)</label><input id="treso-decouvert" type="number" inputmode="decimal" min="0" step="100"></div>
@@ -430,7 +431,7 @@
     </div>
   </section>
 
-  <section class="bloc">
+  <section class="bloc" id="bloc-regles">
     <h2>Règles de classement</h2>
     <p class="discret-texte">Créées depuis la fiche d’une opération, avec « faire de même pour les opérations contenant… ».</p>
     <ul id="liste-regles" class="liste"></ul>
@@ -446,7 +447,7 @@
     <input id="fichier-restauration" type="file" accept="application/json,.json" class="masque-visuel">
   </section>
 
-  <section class="bloc">
+  <section class="bloc" id="bloc-telephone">
     <h2>Ce téléphone</h2>
     <p id="moi-nom" class="discret-texte"></p>
     <button id="btn-guide-reglages" class="secondaire">Revoir le guide rapide</button>

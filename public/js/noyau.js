@@ -21,7 +21,7 @@ async function demarrer() {
   ecrire('moi', moi);
   afficherApp();
   if (messageBanque) statut(messageBanque);
-  if (params.get('banque') === 'erreur') afficherPage('reglages');
+  if (params.get('banque') === 'erreur') { afficherPage('reglages'); ouvrirRubrique('bloc-banque', false); }
 }
 
 // ---------- activation ----------

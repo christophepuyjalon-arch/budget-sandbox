@@ -518,7 +518,7 @@ function afficherPage(nom) {
   if (nom === 'comptes') dessinerComptes();
   scrollTo(0, 0);
   if (nom === 'operations' && donnees?.categories) dessinerOperations(donnees, calcul);
-  if (nom === 'reglages') dessinerReglages();
+  if (nom === 'reglages') { if (rubriqueOuverte && !arguments[1]) fermerRubrique(); dessinerReglages(); }
   if (nom === 'graphiques') dessinerGraphiques();
   if (nom === 'projets') dessinerPageProjets();
 }

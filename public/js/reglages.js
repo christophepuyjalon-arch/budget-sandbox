@@ -9,6 +9,7 @@ const enCentimesSaisis = (v) => Math.round(Number(String(v).replace(',', '.')) *
 async function dessinerReglages() {
   const d = donnees || { connexions: [], comptes: [], categories: [], regles: [], projets: [] };
   if (moi?.admin) dessinerSauvegardes();
+  dessinerSommaire(d);
 
   // Règles personnelles
   const perso = (d.regles || []).filter((r) => r.source === 'perso');
@@ -50,6 +51,7 @@ async function dessinerReglages() {
     $('appareils').innerHTML = appareils.map((a) => `<li><div>${echapper(a.nom)}${a.moi ? ' (ce téléphone)' : ''}
       <small>${a.admin ? 'administrateur · ' : ''}vu ${depuis(a.vu)}</small></div>
       ${a.moi ? '' : `<button class="action danger" data-appareil="${echapper(a.id)}">Retirer</button>`}</li>`).join('');
+    if (!rubriqueOuverte) dessinerSommaire(d);
   } catch (e) {
     $('appareils').innerHTML = `<li class="vide">${echapper(e.message)}</li>`;
   }
@@ -355,3 +357,62 @@ $('fichier-restauration').addEventListener('change', async () => {
   try { s = JSON.parse(await f.text()); } catch { alert('Ce fichier n’est pas une sauvegarde de Budget.'); return; }
   restaurerSauvegarde({ sauvegarde: s }, `la sauvegarde du ${s.date ? dateCourte(s.date) : '?'}`);
 });
+
+
+// ---------- sommaire des réglages ----------
+// Un bouton par rubrique, avec un résumé ; la rubrique s'ouvre seule, « ‹ Réglages » (ou le retour du téléphone) revient au sommaire.
+const RUBRIQUES = [
+  ['Budget', [['bloc-budgets', '💶', 'Budgets du mois'], ['bloc-tresorerie', '🛟', 'Trésorerie'], ['bloc-regles', '🏷️', 'Règles de classement']]],
+  ['Banque et comptes', [['bloc-banque', '🏦', 'Banque'], ['bloc-comptes', '💳', 'Comptes et cartes']]],
+  ['Famille et données', [['bloc-famille', '👨‍👩‍👧', 'Famille'], ['bloc-sauvegarde', '💾', 'Sauvegarde'], ['bloc-telephone', '📱', 'Ce téléphone']]],
+];
+function resumeRubrique(id, d) {
+  const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
+  switch (id) {
+    case 'bloc-budgets': {
+      const b = d.categories.filter((c) => c.type === 'fixe' || c.type === 'enveloppe');
+      return `${fmt(b.reduce((t, c) => t + (c.budget || 0), 0))} par mois · ${pluriel(b.length, 'catégorie')}`;
+    }
+    case 'bloc-tresorerie': {
+      const t = d.tresorerie || {};
+      return [t.objectif != null ? `objectif de creux ${fmt(t.objectif)}` : '', t.decouvert != null ? `découvert ${fmt(t.decouvert)}` : ''].filter(Boolean).join(' · ') || 'Coussin, découvert, objectif de creux';
+    }
+    case 'bloc-regles': { const n = (d.regles || []).filter((r) => r.source === 'perso').length; return n ? `${n} règle${n > 1 ? 's' : ''} personnelle${n > 1 ? 's' : ''}` : 'Aucune règle personnelle'; }
+    case 'bloc-banque': return d.connexions.map((c) => `${c.banque} · ${c.statut !== 'active' ? 'accès expiré' : c.expire ? `accès jusqu’au ${dateCourte(c.expire)}` : 'connectée'}`).join(' · ') || 'Aucune banque connectée';
+    case 'bloc-comptes': return `${pluriel(d.comptes.filter((c) => !c.masque).length, 'compte')}${(d.cartes || []).length ? ` · ${pluriel(d.cartes.length, 'carte')}` : ''}`;
+    case 'bloc-famille': { const n = document.querySelectorAll('#appareils li:not(.vide)').length; return n ? pluriel(n, 'téléphone') : 'Inviter un téléphone'; }
+    case 'bloc-sauvegarde': return 'Automatique chaque mois · télécharger, restaurer';
+    case 'bloc-telephone': return `${moi?.nom ? `${moi.nom} · ` : ''}version ${VERSION_APP}`;
+    default: return '';
+  }
+}
+function dessinerSommaire(d) {
+  $('sommaire-reglages').innerHTML = RUBRIQUES.map(([titre, l]) => {
+    const visibles = l.filter(([id]) => !$(id).hidden);
+    return visibles.length ? `<h3 class="titre-section">${titre}</h3><div class="sommaire-groupe">${visibles.map(([id, icone, nom]) =>
+      `<button data-rubrique="${id}"><span class="icone" aria-hidden="true">${icone}</span><span class="texte"><b>${nom}</b><small>${echapper(resumeRubrique(id, d))}</small></span><span class="fleche-droite" aria-hidden="true">›</span></button>`).join('')}</div>` : '';
+  }).join('');
+}
+let rubriqueOuverte = null;
+function ouvrirRubrique(id, historiser = true) {
+  rubriqueOuverte = id;
+  const page = $('page-reglages');
+  page.classList.add('sous-page');
+  document.querySelectorAll('#page-reglages > .bloc').forEach((b) => b.classList.toggle('actif', b.id === id));
+  const nom = RUBRIQUES.flatMap(([, l]) => l).find(([x]) => x === id)?.[2] || 'Réglages';
+  $('titre-reglages').textContent = nom;
+  $('retour-reglages').hidden = false;
+  window.scrollTo(0, 0);
+  if (historiser) history.pushState({ rubrique: id }, '');
+}
+function fermerRubrique() {
+  rubriqueOuverte = null;
+  $('page-reglages').classList.remove('sous-page');
+  $('titre-reglages').textContent = 'Réglages';
+  $('retour-reglages').hidden = true;
+  if (donnees) dessinerSommaire(donnees);
+  window.scrollTo(0, 0);
+}
+$('sommaire-reglages').addEventListener('click', (e) => { const b = e.target.closest('[data-rubrique]'); if (b) ouvrirRubrique(b.dataset.rubrique); });
+$('retour-reglages').addEventListener('click', () => { if (history.state?.rubrique) history.back(); else fermerRubrique(); });
+window.addEventListener('popstate', () => { if (rubriqueOuverte) fermerRubrique(); });

@@ -127,12 +127,15 @@ function calculerPrevision() {
   }
   // Exceptions d'une seule échéance (clé : récurrence + date prévue) : sautée, autre montant, autre date.
   const exceptions = d.prevision?.exceptions || {};
+  const exceptionsPrises = new Set();
   const pousser = (r, nominale, date = nominale, retard = false) => {
-    const x = exceptions[`${r.cle}|${nominale}`];
+    const fenetre = Math.min(10, FENETRE_POINTAGE[r.frequence || 'mensuel'] || 10);
+    const trouvee = trouverException(exceptions, [r.cle, r.echeance?.base, r.perso && `p:${r.perso.id}`].filter(Boolean), nominale, fenetre, exceptionsPrises);
+    const x = trouvee?.x;
     const dt = x?.date ? (x.date > auj ? x.date : lendemain(auj)) : date;
     if (dt > horizon && !x?.saute) return;
     evenements.push({ date: x?.saute ? date : dt, nominale, libelle: r.libelle, montant: x?.saute ? 0 : x?.montant ?? r.montant,
-      cle: r.cle, retard: retard && !x?.date, recurrence: r, cat: r.cat, exception: x || null, saute: !!x?.saute });
+      cle: r.cle, retard: retard && !x?.date, recurrence: r, cat: r.cat, exception: x || null, exceptionCle: trouvee?.cle || null, saute: !!x?.saute });
   };
   // Échéancier figé : seules les échéances choisies comptent ; celles déjà passées en banque
   // (à quelques jours près, en avance ou en retard) ne sont plus prévues.
@@ -486,14 +489,16 @@ $('dlg-recurrente').addEventListener('close', () => {
   const signe = r.detecte.montant > 0 ? 1 : -1;
   if (choix.startsWith('fois-') && e) {
     const cle = `${r.cle}|${e.nominale}`;
-    if (choix === 'fois-saute') return enregistrerPrevision((pr) => { pr.exceptions[cle] = { saute: true }; });
-    if (choix === 'fois-retablir') return enregistrerPrevision((pr) => { delete pr.exceptions[cle]; });
+    // L'exception trouvée peut porter un ancien nom ou une date voisine : on la remplace par la clé exacte.
+    const oublierAncienne = (pr) => { if (e.exceptionCle) delete pr.exceptions[e.exceptionCle]; };
+    if (choix === 'fois-saute') return enregistrerPrevision((pr) => { oublierAncienne(pr); pr.exceptions[cle] = { saute: true }; });
+    if (choix === 'fois-retablir') return enregistrerPrevision((pr) => { oublierAncienne(pr); delete pr.exceptions[cle]; });
     const montant = signe * Math.abs(enCentimesSaisis($('rec-f-montant').value));
     const date = $('rec-f-date').value;
     const x = {};
     if (montant && montant !== r.montant) x.montant = montant;
     if (/^\d{4}-\d{2}-\d{2}$/.test(date) && date !== e.nominale) x.date = date;
-    return enregistrerPrevision((pr) => { if (Object.keys(x).length) pr.exceptions[cle] = x; else delete pr.exceptions[cle]; });
+    return enregistrerPrevision((pr) => { oublierAncienne(pr); if (Object.keys(x).length) pr.exceptions[cle] = x; else delete pr.exceptions[cle]; });
   }
   if (choix === 'ignorer') {
     if (confirm(`Ne plus prévoir « ${r.libelle} » ?`)) {
@@ -1056,7 +1061,15 @@ $('btn-echeancier').addEventListener('click', async () => {
       id: crypto.randomUUID?.() || String(Math.random()).slice(2), base: r.perso?.base || r.cle, libelle: r.libelle, montant: r.montant, jour: r.jour,
       frequence: ['hebdo', 'quinzaine'].includes(r.frequence) ? r.frequence : 'mensuel', ...(r.derniere ? { depuis: r.derniere } : {}),
     }));
-    await enregistrerPrevision((pr) => { pr.echeancier = liste; pr.recurrentes = []; });
+    // Les exceptions déjà saisies (« pas cette fois », autre montant) suivent leur échéance sous son nouveau nom.
+    const anciens = Object.fromEntries(prevision.effectives.map((r, i) => [r.cle, `e:${liste[i].id}`]));
+    await enregistrerPrevision((pr) => {
+      pr.echeancier = liste; pr.recurrentes = [];
+      for (const [cle, x] of Object.entries(pr.exceptions)) {
+        const i = cle.lastIndexOf('|'), nouveau = anciens[cle.slice(0, i)];
+        if (nouveau) { delete pr.exceptions[cle]; pr.exceptions[`${nouveau}|${cle.slice(i + 1)}`] = x; }
+      }
+    });
   }
   dessinerEcheancier();
   $('dlg-echeancier').showModal();

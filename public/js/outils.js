@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 51;
+const VERSION_APP = 52;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -378,6 +378,21 @@ function pointerEcheances(echeancier, ops, auj, horizon) {
     }
   }
   return resultat;
+}
+// Exception d'une seule échéance : clé « récurrence|date prévue ». La date prévue peut bouger de quelques jours
+// (jour recalculé, échéance modifiée) et la récurrence changer de nom (création de l'échéancier) :
+// on accepte les autres noms connus et la date la plus proche dans la fenêtre. Chaque exception ne sert qu'une fois.
+function trouverException(exceptions, cles, nominale, fenetre, prises = new Set()) {
+  let trouvee = null, ecart = Infinity;
+  for (const [cle, x] of Object.entries(exceptions || {})) {
+    if (prises.has(cle)) continue;
+    const i = cle.lastIndexOf('|');
+    if (!cles.includes(cle.slice(0, i))) continue;
+    const j = Math.abs(Date.parse(cle.slice(i + 1)) - Date.parse(nominale)) / 86400000;
+    if (j <= fenetre && (j < ecart || (j === ecart && cle.slice(0, i) === cles[0]))) { trouvee = cle; ecart = j; }
+  }
+  if (trouvee) prises.add(trouvee);
+  return trouvee ? { cle: trouvee, x: exceptions[trouvee] } : null;
 }
 // Équivalent mensuel d'une échéance (pour les totaux de l'échéancier).
 const parMoisEcheance = (e) => ({ annuel: e.montant / 12, hebdo: e.montant * 52 / 12, quinzaine: e.montant * 26 / 12 }[e.frequence] ?? e.montant);

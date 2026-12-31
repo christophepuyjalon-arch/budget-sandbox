@@ -171,3 +171,18 @@ test('échéancier : dates prévues et pointage à quelques jours près', () => 
   const p = o31.pointerEcheances([sal], ops, '2026-12-31', '2027-02-10');
   pareil(p.map((x) => [x.nominale, !!x.op]), [['2026-12-30', true], ['2027-01-30', false]]);
 });
+
+test('exception d’une échéance : retrouvée malgré un nouveau nom ou une date voisine', () => {
+  const ex = { 'salaire-acme|2027-01-28': { saute: true }, 'e:42|2027-03-02': { montant: -9000 } };
+  // Échéancier créé après coup : l'exception porte encore le nom de la détection (e.base).
+  pareil(o.trouverException(ex, ['e:1', 'salaire-acme'], '2027-01-28', 10)?.cle, 'salaire-acme|2027-01-28');
+  // Jour recalculé (le 30 au lieu du 28) : toujours la même échéance.
+  pareil(o.trouverException(ex, ['salaire-acme'], '2027-01-30', 10)?.x, { saute: true });
+  // Le mois suivant n'est pas concerné, ni une autre récurrence.
+  pareil(o.trouverException(ex, ['salaire-acme'], '2027-02-28', 10), null);
+  pareil(o.trouverException(ex, ['autre'], '2027-01-28', 10), null);
+  // Une exception ne sert qu'une fois.
+  const prises = new Set();
+  assert.ok(o.trouverException(ex, ['e:42'], '2027-03-01', 3, prises));
+  pareil(o.trouverException(ex, ['e:42'], '2027-03-04', 3, prises), null);
+});

@@ -408,12 +408,10 @@ async function router(req, env) {
   }
   if ((m = p.match(/^\/api\/connexions\/([^/]+)$/)) && req.method === 'DELETE') {
     const id = decodeURIComponent(m[1]);
+    // L'accès à la banque est coupé, mais comptes et opérations restent : tout l'historique est gardé,
+    // et une nouvelle connexion à la même banque le reprend (identifiants de comptes stables).
     await supprimerSession(env, id);
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM operations WHERE compte IN (SELECT id FROM comptes WHERE connexion = ?)').bind(id),
-      env.DB.prepare('DELETE FROM comptes WHERE connexion = ?').bind(id),
-      env.DB.prepare('DELETE FROM connexions WHERE id = ?').bind(id),
-    ]);
+    await env.DB.prepare('DELETE FROM connexions WHERE id = ?').bind(id).run();
     return repondre({ ok: true });
   }
   if ((m = p.match(/^\/api\/comptes\/([^/]+)$/)) && req.method === 'PATCH') {
@@ -555,8 +553,9 @@ async function etat(env, mois) {
   if (!/^\d{4}-\d{2}$/.test(mois || '')) mois = maintenant().slice(0, 7);
   const [debut, fin] = [`${mois}-01`, `${mois}-31`];
   const [comptes, connexions, operations, bornes, synchro, categories, regles, projets, encours, cartes, nomsCartes, prevision, livret, tresorerie] = await env.DB.batch([
-    env.DB.prepare(`SELECT c.id, c.nom, c.iban, c.devise, c.solde, c.solde_type, c.solde_date, c.synchro, c.masque, c.connexion, c.type, c.jour_debit, x.banque
-      FROM comptes c JOIN connexions x ON x.id = c.connexion ORDER BY x.banque, c.nom`),
+    env.DB.prepare(`SELECT c.id, c.nom, c.iban, c.devise, c.solde, c.solde_type, c.solde_date, c.synchro, c.masque, c.connexion, c.type, c.jour_debit,
+        COALESCE(x.banque, 'Banque déconnectée') AS banque
+      FROM comptes c LEFT JOIN connexions x ON x.id = c.connexion ORDER BY x.banque, c.nom`),
     env.DB.prepare('SELECT id, banque, pays, expire, cree, statut, erreur FROM connexions ORDER BY cree'),
     // Le mois demandé, plus les 10 premiers jours du mois suivant : le prélèvement des cartes
     // à débit différé (le 4) couvre les achats du mois demandé.

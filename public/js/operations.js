@@ -3,14 +3,16 @@
 
 // ---------- Opérations ----------
 function dessinerOperations(d, k) {
-  dessinerPuces(d, k);
+  dessinerBarreFiltres();
+  const actif = nbFiltres(F) > 0;
   let liste = k.ops;
   let titreFiltre = '';
-  if (filtre !== 'toutes') {
-    liste = filtre === 'categorie' && filtreCat === 'differe' && k.cartesSansDetail ? k.debitsCartes : liste.filter(passeFiltre);
+  if (actif) {
+    liste = F.cats.length === 1 && F.cats[0] === 'differe' && k.cartesSansDetail ? k.debitsCartes : liste.filter((o) => passeFiltres(o, F));
     const total = liste.reduce((t, o) => t + o.montant, 0);
-    titreFiltre = `<p class="filtre-actif"><span>${echapper(nomFiltre(d))} · ${liste.length} opération${liste.length > 1 ? 's' : ''} · <b>${fmtSigne(total)}</b></span>
-      <button data-filtre="toutes">× tout</button></p>`;
+    dernierResultat = { ops: liste, nom: `budget-${d.mois}` };
+    titreFiltre = `<p class="filtre-actif"><span>${liste.length} opération${liste.length > 1 ? 's' : ''} · <b>${fmtSigne(total)}</b></span>
+      <button data-exporter="1">Exporter</button></p>`;
   }
   const entrees = k.ops.filter((o) => o.montant > 0).reduce((s, o) => s + o.montant, 0);
   const sorties = k.ops.filter((o) => o.montant < 0).reduce((s, o) => s + o.montant, 0);
@@ -25,7 +27,7 @@ function dessinerOperations(d, k) {
     if (o.date !== jourCourant) { jourCourant = o.date; html += `<h3 class="jour">${nomJour(o.date)}</h3>`; }
     html += htmlOp(o, d);
   }
-  $('operations').innerHTML = html || `<p class="vide">${filtre === 'aclasser' ? 'Tout est classé ✓' : 'Aucune opération.'}</p>`;
+  $('operations').innerHTML = html || `<p class="vide">${F.aClasser ? 'Tout est classé ✓' : 'Aucune opération.'}</p>`;
 }
 
 // Une ligne d'opération (liste du mois et résultats de recherche).
@@ -48,85 +50,202 @@ function htmlOp(o, d, avecDate = false) {
     ${detail ? `<small>${echapper(detail)}</small>` : ''}</button>`;
 }
 
-// ---- puces de filtre (catégorie, à classer, projet), communes au mois et à la recherche
-function passeFiltre(o) {
-  if (filtre === 'carte') return o.carte === filtreCat && o.statut === 'AVNR';
-  if (filtre === 'carte-mois') return o.carte === filtreCat;
-  if (filtre === 'aclasser') return !o.cat && !o.projet && !o.epargne;
-  if (filtre === 'projet') return o.projet === filtreCat;
-  if (filtre === 'horsprojet') return !o.projet;
-  if (filtre === 'dansprojet') return !!o.projet;
-  if (filtre === 'categorie') return filtreCat === 'revenus' ? o.cat === 'revenus' && !o.projet : o.cat === filtreCat && !o.projet && !o.epargne;
+// ---------- filtres combinables ----------
+// Entre sections : ET (catégorie ET période ET tag) ; dans une section : OU (Courses OU Shopping).
+const filtresVides = () => ({ periode: '', du: '', au: '', aClasser: false, sens: '', cats: [], projet: '', projets: [], tags: [], cartes: [] });
+let F = filtresVides();
+let dernierResultat = null;
+function filtrer(partiel = {}) { F = { ...filtresVides(), ...partiel }; }
+const nbFiltres = (f) => (f.periode ? 1 : 0) + (f.aClasser ? 1 : 0) + (f.sens ? 1 : 0) + f.cats.length
+  + (f.projet === 'h' || f.projet === 'd' ? 1 : 0) + f.projets.length + f.tags.length + f.cartes.length;
+function passeFiltres(o, f) {
+  if (f.aClasser && (o.cat || o.projet || o.epargne)) return false;
+  if (f.sens === 'dep' && o.montant >= 0) return false;
+  if (f.sens === 'rec' && o.montant <= 0) return false;
+  // Une catégorie seule exclut les dépenses de projet (comme dans les budgets) ; avec un filtre projet, non.
+  const avecProjets = f.projet === 'd' || f.projet === 'p';
+  if (f.cats.length && !f.cats.some((c) => o.cat === c && (avecProjets || !o.projet) && (c === 'revenus' || !o.epargne))) return false;
+  if (f.projet === 'h' && o.projet) return false;
+  if (f.projet === 'd' && !o.projet) return false;
+  if (f.projet === 'p' && !f.projets.includes(o.projet)) return false;
+  if (f.tags.length && !f.tags.some((t) => (o.tagsListe || []).includes(t))) return false;
+  if (f.cartes.length && !f.cartes.some((k) => o.carte === k.slice(2) && (k[0] !== 'k' || o.statut === 'AVNR'))) return false;
   return true;
 }
-function nomFiltre(d) {
-  if (filtre === 'carte') return `${nomCarte(d, filtreCat)} · à débiter`;
-  if (filtre === 'carte-mois') return `${nomCarte(d, filtreCat)} · achats du mois`;
-  if (filtre === 'aclasser') return 'À classer';
-  if (filtre === 'horsprojet') return 'Hors projets';
-  if (filtre === 'dansprojet') return 'Dans un projet';
-  if (filtre === 'projet') return `Projet · ${d.projets.find((p) => p.id === filtreCat)?.nom || ''}`;
-  return nomCategorie(d, filtreCat);
-}
-const cleFiltre = () => (filtre === 'toutes' ? '' : filtre === 'aclasser' ? 'a' : filtre === 'horsprojet' ? 'h' : filtre === 'dansprojet' ? 'd' : `${{ projet: 'p', carte: 'k', 'carte-mois': 'm' }[filtre] || 'c'}:${filtreCat}`);
+// Compatibilité : les raccourcis des autres pages (« À classer », carte à débiter…).
 function choisirFiltre(cle) {
-  if (!cle) filtre = 'toutes';
-  else if (cle === 'a') filtre = 'aclasser';
-  else if (cle === 'h') filtre = 'horsprojet';
-  else if (cle === 'd') filtre = 'dansprojet';
-  else { filtre = { p: 'projet', k: 'carte', m: 'carte-mois' }[cle[0]] || 'categorie'; filtreCat = cle.slice(2); }
+  if (!cle) filtrer();
+  else if (cle === 'a') filtrer({ aClasser: true });
+  else if (cle === 'h' || cle === 'd') filtrer({ projet: cle });
+  else if (cle.startsWith('p:')) filtrer({ projet: 'p', projets: [cle.slice(2)] });
+  else if (cle.startsWith('k:') || cle.startsWith('m:')) filtrer({ cartes: [cle] });
+  else filtrer({ cats: [cle.slice(2)] });
   rechercher();
   dessiner();
 }
-// Puces de filtre : l'essentiel d'abord (Toutes, À classer, les plus gros postes du mois et le
-// filtre actif), le reste derrière « + N autres », regroupé par type. Pas de défilement horizontal.
-let pucesEtendues = false;
-function dessinerPuces(d, k) {
-  const types = Object.fromEntries(d.categories.map((c) => [`c:${c.id}`, c.type]));
-  const horsBudget = ([cle]) => (types[cle] === 'hors' ? 1 : 0);   // revenus, virements… en dernier
-  const parCat = {};
-  for (const o of k.ops) if (!o.projet && !o.epargne && o.cat) parCat[o.cat] = (parCat[o.cat] || 0) + o.montant;
-  const categories = d.categories.map((c) => [`c:${c.id}`, c.nom, parCat[c.id] || 0])
-    .filter(([, , v], i) => v || ['enveloppe', 'fixe'].includes(d.categories[i].type))
-    .sort((a, b) => (horsBudget(a) - horsBudget(b)) || Math.abs(b[2]) - Math.abs(a[2]));
-  const projets = d.projets.length ? [['h', 'Hors projets', null], ['d', 'Dans un projet', null],
-    ...d.projets.filter((x) => !x.archive).map((p) => [`p:${p.id}`, `Projet · ${p.nom}`, null])] : [];
-  // Cartes : achats du mois affiché (débités ou non, avec le total) et paiements encore à débiter.
-  const cartes = [];
-  const parCarteMois = {};
-  for (const o of k.ops) if (o.carte) parCarteMois[o.carte] = (parCarteMois[o.carte] || 0) + o.montant;
-  for (const [c, v] of Object.entries(parCarteMois)) cartes.push([`m:${c}`, `${nomCarte(d, c)} · ${moisNom(d.mois)}`, v]);
-  const parCarte = {};
-  for (const e of d.encours || []) if (e.carte) parCarte[e.carte] = (parCarte[e.carte] || 0) + e.montant;
-  for (const [c, v] of Object.entries(parCarte)) if (v) cartes.push([`k:${c}`, `${nomCarte(d, c)} · à débiter`, v]);
 
-  const actif = cleFiltre();
-  const bouton = ([cle, nom, v]) => `<button data-cle="${echapper(cle)}" class="${cle === actif ? 'actif' : ''} ${cle === 'a' && k.aClasser ? 'alerte-puce' : ''}" aria-pressed="${cle === actif}">
-    ${echapper(nom)}${v ? ` <small>${fmtCourt(Math.abs(v))}</small>` : ''}</button>`;
-  const base = [['', 'Toutes', null], ['a', `À classer${k.aClasser ? ` · ${k.aClasser}` : ''}`, null]];
-  const tout = [...categories, ...projets, ...cartes];
-  if (!pucesEtendues) {
-    const principales = [...(rechercheActive() && filtre !== 'carte' ? projets.slice(0, 2) : []), ...categories.slice(0, 4)];
-    const actifEnPlus = tout.find(([cle]) => cle === actif && !principales.some(([c]) => c === cle));
-    const visibles = [...base, ...principales, ...(actifEnPlus ? [actifEnPlus] : [])];
-    const reste = tout.length - principales.filter((p) => tout.includes(p)).length - (actifEnPlus ? 1 : 0);
-    $('puces-filtre').innerHTML = visibles.map(bouton).join('')
-      + (reste > 0 ? `<button class="plus-puces" data-etendre="1">+ ${reste} autre${reste > 1 ? 's' : ''}</button>` : '');
-    return;
+const PERIODES = [['', 'Automatique'], ['mois', 'Ce mois-ci'], ['mois-1', 'Le mois dernier'], ['3m', '3 derniers mois'],
+  ['12m', '12 derniers mois'], ['annee', 'Cette année'], ['tout', 'Tout l’historique'], ['dates', 'Dates précises']];
+const finDuMois = (m) => `${m}-${String(joursDansMois(m)).padStart(2, '0')}`;
+// Dates couvertes ; null = la vue par mois (avec ses flèches).
+function plageDates(f, texte) {
+  const m0 = moisCourant(), auj = aujourdhui();
+  switch (f.periode) {
+    case 'mois': return [`${m0}-01`, finDuMois(m0)];
+    case 'mois-1': { const m = decalerMois(m0, -1); return [`${m}-01`, finDuMois(m)]; }
+    case '3m': return [`${decalerMois(m0, -2)}-01`, auj];
+    case '12m': return [`${decalerMois(m0, -11)}-01`, auj];
+    case 'annee': return [`${m0.slice(0, 4)}-01-01`, auj];
+    case 'tout': return [`${donnees?.premierMois || decalerMois(m0, -12)}-01`, '9999-12-31'];
+    case 'dates': return [f.du || `${donnees?.premierMois || '2000-01'}-01`, f.au || '9999-12-31'];
+    default:
+      if (texte || f.cartes.some((k) => k[0] === 'k')) return [`${decalerMois(m0, -11)}-01`, '9999-12-31'];
+      return null;
   }
-  const groupe = (titre, l) => (l.length ? `<span class="groupe-puces">${titre}</span>${l.map(bouton).join('')}` : '');
-  $('puces-filtre').innerHTML = base.map(bouton).join('')
-    + groupe('Catégories', categories) + groupe('Projets', projets) + groupe('Cartes', cartes)
-    + '<button class="plus-puces" data-etendre="0">Moins de filtres</button>';
+}
+function nomPeriode(f, plage) {
+  if (f.periode === 'dates') return `du ${f.du ? dateCourteJ(f.du) : 'début'} au ${f.au ? dateCourteJ(f.au) : 'aujourd’hui'}`;
+  if (f.periode) return PERIODES.find(([v]) => v === f.periode)[1].toLowerCase();
+  return plage ? 'sur 12 mois' : '';
+}
+// Mois à charger depuis le serveur pour couvrir la plage (le serveur garde tout).
+const moisDepuis = (plage) => (plage ? plage[0].slice(0, 7) : null);
+
+// Recherche texte : « -mot » exclut, un nombre cherche un montant.
+function lireRecherche() {
+  const mots = normaliser($('recherche').value).split(' ').filter(Boolean);
+  const exclus = mots.filter((m) => /^-[^\d\s]/.test(m) && m.length > 1).map((m) => m.slice(1));
+  const q = mots.filter((m) => !(/^-[^\d\s]/.test(m) && m.length > 1)).join(' ');
+  return { q, exclus, plage: plageMontant(q), texte: $('recherche').value.trim() };
+}
+function passeTexte(o, r) {
+  const texte = normaliser(`${o.libelle} ${o.contrepartie || ''} ${o.commentaire || ''} ${(o.tagsListe || []).join(' ')}`);
+  if (r.exclus.some((m) => texte.includes(m))) return false;
+  if (!r.q) return true;
+  // Un nombre seul cherche un montant, jamais un bout de libellé (numéros de carte, dates…).
+  if (r.plage) return Math.abs(o.montant) >= r.plage[0] && Math.abs(o.montant) <= r.plage[1];
+  return texte.includes(r.q);
+}
+// Opérations retenues par des filtres (et la recherche), sur l'historique chargé.
+function resultatsPour(f, r) {
+  const plage = plageDates(f, r.texte);
+  if (!plage) return calcul ? calcul.ops.filter((o) => passeFiltres(o, f) && passeTexte(o, r)) : [];
+  if (!historique) return [];
+  return opsHistorique().filter((o) => o.date >= plage[0] && o.date <= plage[1] && passeFiltres(o, f) && passeTexte(o, r));
+}
+
+// Barre sous la recherche : bouton Filtres et filtres actifs, chacun retirable.
+function etiquettesFiltres(f) {
+  const d = donnees, l = [];
+  if (f.periode) l.push(['periode', '', f.periode === 'dates' ? nomPeriode(f) : PERIODES.find(([v]) => v === f.periode)[1]]);
+  if (f.aClasser) l.push(['aClasser', '', 'À classer']);
+  if (f.sens) l.push(['sens', '', f.sens === 'dep' ? 'Dépenses' : 'Rentrées']);
+  for (const c of f.cats) l.push(['cats', c, nomCategorie(d, c)]);
+  if (f.projet === 'h') l.push(['projet', '', 'Hors projets']);
+  if (f.projet === 'd') l.push(['projet', '', 'Dans un projet']);
+  for (const p of f.projets) l.push(['projets', p, `Projet · ${d.projets.find((x) => x.id === p)?.nom || '?'}`]);
+  for (const t of f.tags) l.push(['tags', t, t]);
+  for (const k of f.cartes) l.push(['cartes', k, `${nomCarte(d, k.slice(2))} · ${k[0] === 'k' ? 'à débiter' : 'achats'}`]);
+  return l;
+}
+function dessinerBarreFiltres() {
+  const n = nbFiltres(F);
+  $('btn-filtres').innerHTML = `Filtres${n ? ` <b>${n}</b>` : ''}`;
+  $('btn-filtres').classList.toggle('actif', n > 0);
+  const aClasser = calcul?.aClasser || 0;
+  $('puces-filtre').innerHTML = etiquettesFiltres(F).map(([type, val, nom]) =>
+    `<button data-retirer="${type}" data-val="${echapper(val)}" aria-label="Retirer le filtre ${echapper(nom)}">${echapper(nom)} <span aria-hidden="true">×</span></button>`).join('')
+    + (n > 1 ? '<button class="plus-puces" data-retirer="tout">Tout effacer</button>' : '')
+    + (!n && aClasser ? `<button class="alerte-puce" data-raccourci="a">À classer · ${aClasser}</button>` : '');
 }
 $('puces-filtre').addEventListener('click', (e) => {
-  const et = e.target.closest('[data-etendre]');
-  if (et) { pucesEtendues = et.dataset.etendre === '1'; dessinerPuces(donnees, calcul); return; }
-  const b = e.target.closest('[data-cle]');
-  if (b) { pucesEtendues = false; choisirFiltre(b.dataset.cle); }
+  const rac = e.target.closest('[data-raccourci]');
+  if (rac) { choisirFiltre(rac.dataset.raccourci); return; }
+  const b = e.target.closest('[data-retirer]');
+  if (!b) return;
+  const { retirer: type, val } = b.dataset;
+  if (type === 'tout') filtrer();
+  else if (Array.isArray(F[type])) { F[type] = F[type].filter((x) => x !== val); if (type === 'projets' && !F.projets.length) F.projet = ''; }
+  else if (type === 'periode') { F.periode = ''; F.du = ''; F.au = ''; }
+  else F[type] = typeof F[type] === 'boolean' ? false : '';
+  rechercher();
+  dessiner();
 });
+
+// ---------- page des filtres ----------
+let brouillon = null;
+$('btn-filtres').addEventListener('click', async () => {
+  brouillon = JSON.parse(JSON.stringify(F));
+  dessinerFiltres();
+  $('dlg-filtres').showModal();
+  try { await chargerHistorique(); dessinerFiltres(); } catch { /* hors ligne : filtres du mois seulement */ }
+});
+function dessinerFiltres() {
+  const d = donnees, B = brouillon;
+  const puce = (attr, val, texte, actif) => `<button type="button" data-${attr}="${echapper(val)}" class="${actif ? 'actif' : ''}" aria-pressed="${actif}">${echapper(texte)}</button>`;
+  const section = (titre, contenu) => (contenu ? `<section class="section-filtre"><h3>${titre}</h3><div class="puces petites">${contenu}</div></section>` : '');
+  const min = `${d.premierMois || moisCourant()}-01`;
+  const cartesConnues = [...new Set([...(historique?.operations || []).map((o) => o.carte), ...(d.encours || []).map((e) => e.carte)].filter(Boolean))];
+  const projets = [...d.projets].sort((a, b) => (a.archive - b.archive) || b.debut.localeCompare(a.debut));
+  $('filtres-corps').innerHTML =
+    section('Période', PERIODES.map(([v, t]) => puce('periode', v, t, B.periode === v)).join(''))
+    + (B.periode === 'dates' ? `<div class="deux dates-filtre"><div><label for="f-du">Du</label><input id="f-du" type="date" min="${min}" value="${B.du}"></div>
+        <div><label for="f-au">Au</label><input id="f-au" type="date" min="${min}" value="${B.au}"></div></div>` : '')
+    + (B.periode === '' ? '<p class="discret-texte aide-filtre">Automatique : le mois affiché, ou les 12 derniers mois pendant une recherche.</p>' : '')
+    + section('À classer', puce('aclasser', '1', 'Seulement les opérations à classer', B.aClasser))
+    + section('Sens', [['', 'Tout'], ['dep', 'Dépenses'], ['rec', 'Rentrées']].map(([v, t]) => puce('sens', v, t, B.sens === v)).join(''))
+    + section('Catégories', d.categories.map((c) => puce('cat', c.id, c.nom, B.cats.includes(c.id))).join(''))
+    + section('Projets', [['', 'Tous'], ['h', 'Hors projets'], ['d', 'Dans un projet']].map(([v, t]) => puce('projet', v, t, B.projet === v && !B.projets.length)).join('')
+      + projets.map((p) => puce('projetid', p.id, p.nom + (p.archive ? ' (archivé)' : ''), B.projets.includes(p.id))).join(''))
+    + section('Tags', historique ? tousLesTags().slice(0, 40).map((t) => puce('tag', t, t, B.tags.includes(t))).join('') : '')
+    + section('Cartes', cartesConnues.map((c) => puce('carte', `m:${c}`, `${nomCarte(d, c)} · achats`, B.cartes.includes(`m:${c}`))
+      + puce('carte', `k:${c}`, `${nomCarte(d, c)} · à débiter`, B.cartes.includes(`k:${c}`))).join(''));
+  majCompteFiltres();
+}
+function majCompteFiltres() {
+  const r = lireRecherche();
+  const plage = plageDates(brouillon, r.texte);
+  const depuis = moisDepuis(plage);
+  if (plage && (!historique || (depuis < historique.depuis && historique.depuis > (donnees.premierMois || '')))) {
+    $('btn-filtres-appliquer').textContent = 'Voir les opérations';
+    chargerHistorique(depuis).then(() => { if ($('dlg-filtres').open) majCompteFiltres(); }).catch(() => {});
+    return;
+  }
+  const n = resultatsPour(brouillon, r).length;
+  $('btn-filtres-appliquer').textContent = n ? `Voir ${n} opération${n > 1 ? 's' : ''}` : 'Aucune opération';
+}
+$('filtres-corps').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const B = brouillon, ds = b.dataset;
+  const basculer = (liste, v) => (liste.includes(v) ? liste.filter((x) => x !== v) : [...liste, v]);
+  if ('periode' in ds) B.periode = ds.periode;
+  else if ('aclasser' in ds) B.aClasser = !B.aClasser;
+  else if ('sens' in ds) B.sens = ds.sens;
+  else if ('cat' in ds) B.cats = basculer(B.cats, ds.cat);
+  else if ('projet' in ds) { B.projet = ds.projet; B.projets = []; }
+  else if ('projetid' in ds) { B.projets = basculer(B.projets, ds.projetid); B.projet = B.projets.length ? 'p' : ''; }
+  else if ('tag' in ds) B.tags = basculer(B.tags, ds.tag);
+  else if ('carte' in ds) B.cartes = basculer(B.cartes, ds.carte);
+  else return;
+  dessinerFiltres();
+});
+$('filtres-corps').addEventListener('change', (e) => {
+  if (e.target.id === 'f-du') brouillon.du = e.target.value;
+  if (e.target.id === 'f-au') brouillon.au = e.target.value;
+  majCompteFiltres();
+});
+$('btn-filtres-reset').addEventListener('click', () => { brouillon = filtresVides(); dessinerFiltres(); });
+$('dlg-filtres').addEventListener('close', () => {
+  if ($('dlg-filtres').returnValue !== 'appliquer') return;
+  F = brouillon;
+  if (F.periode === 'dates' && F.du && F.au && F.du > F.au) [F.du, F.au] = [F.au, F.du];
+  rechercher();
+  dessiner();
+});
+
 $('operations').addEventListener('click', (e) => {
-  if (e.target.closest('[data-filtre]')) { choisirFiltre(''); return; }
+  if (e.target.closest('[data-exporter]')) { exporterResultat(); return; }
   const b = e.target.closest('[data-op]');
   if (b) clicOperation(b);
 });
@@ -382,7 +501,7 @@ $('fiche').addEventListener('close', async () => {
 // ---------- navigation ----------
 document.querySelectorAll('.onglets button').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.page === 'plus') { $('dlg-plus').showModal(); return; }
-  if (b.dataset.page === 'operations') filtre = 'toutes';
+  if (b.dataset.page === 'operations') filtrer();
   if (b.dataset.page === 'comptes') fermerReleve();
   afficherPage(b.dataset.page);
 }));
@@ -406,13 +525,20 @@ function afficherPage(nom) {
 
 // ---------- historique (12 mois) : recherche et graphiques ----------
 let historique = null, historiqueEnCours = null;
-async function chargerHistorique() {
-  if (historique) return historique;
-  historiqueEnCours ??= api('/api/historique').then((r) => {
-    historique = r;
-    return r;
-  }).finally(() => { historiqueEnCours = null; });
-  return historiqueEnCours;
+// Par défaut les 12 derniers mois ; plus ancien à la demande (le serveur garde tout).
+async function chargerHistorique(depuis = null) {
+  const defaut = decalerMois(moisCourant(), -12);
+  for (let i = 0; i < 3; i++) {
+    if (historique && (!depuis || historique.depuis <= depuis)) return historique;
+    if (!historiqueEnCours) {
+      const voulu = [depuis || defaut, defaut, historique?.depuis || defaut].sort()[0];
+      historiqueEnCours = api(`/api/historique?depuis=${voulu}`).then((r) => { historique = r; return r; })
+        .finally(() => { historiqueEnCours = null; });
+    }
+    await historiqueEnCours;
+    if (depuis && historique && historique.depuis > depuis && historique.depuis <= (donnees?.premierMois || '')) return historique;
+  }
+  return historique;
 }
 // Ajoute catégorie, projet et commentaire calculés à une opération de l'historique.
 function enrichir(o, d) {
@@ -433,37 +559,27 @@ function rafraichirVuesHistorique() {
 }
 
 // --- Recherche ---
-const rechercheActive = () => $('recherche').value.trim() || filtre === 'carte';
+const rechercheActive = () => !!plageDates(F, $('recherche').value.trim());
 let minuterieRecherche = null;
 $('recherche').addEventListener('input', () => { clearTimeout(minuterieRecherche); minuterieRecherche = setTimeout(rechercher, 200); });
 
-
 async function rechercher() {
-  const actif = rechercheActive();
-  if (donnees?.categories && calcul) dessinerPuces(donnees, calcul);
-  $('resultats').hidden = !actif;
-  $('vue-mois').hidden = !!actif;
-  if (!actif) return;
-  $('resultats-resume').textContent = 'Recherche dans les 12 derniers mois…';
-  try { await chargerHistorique(); } catch (e) { $('resultats-resume').textContent = e.message; return; }
+  const r = lireRecherche();
+  const plage = plageDates(F, r.texte);
+  dessinerBarreFiltres();
+  $('resultats').hidden = !plage;
+  $('vue-mois').hidden = !!plage;
+  if (!plage) return;
+  $('resultats-resume').textContent = 'Recherche…';
+  try { await chargerHistorique(moisDepuis(plage)); } catch (e) { $('resultats-resume').textContent = e.message; return; }
   const d = donnees;
-  // « -mot » exclut ; « -45 » reste un montant.
-  const mots = normaliser($('recherche').value).split(' ').filter(Boolean);
-  const exclus = mots.filter((m) => /^-[^\d\s]/.test(m) && m.length > 1).map((m) => m.slice(1));
-  const q = mots.filter((m) => !(/^-[^\d\s]/.test(m) && m.length > 1)).join(' ');
-  const plage = plageMontant(q);
-  const res = opsHistorique().filter((o) => {
-    if (!passeFiltre(o)) return false;
-    const texte = normaliser(`${o.libelle} ${o.contrepartie || ''} ${o.commentaire || ''} ${(o.tagsListe || []).join(' ')}`);
-    if (exclus.some((m) => texte.includes(m))) return false;
-    if (!q) return true;
-    // Un nombre seul cherche un montant, jamais un bout de libellé (numéros de carte, dates…).
-    if (plage) return Math.abs(o.montant) >= plage[0] && Math.abs(o.montant) <= plage[1];
-    return texte.includes(q);
-  });
+  const res = resultatsPour(F, r);
   const total = res.reduce((t, o) => t + o.montant, 0);
-  $('resultats-resume').textContent = res.length
-    ? `${plage ? `Montant ${plage[0] === plage[1] ? fmt(plage[0]) : `de ${fmt(plage[0])} à ${fmt(plage[1])}`} · ` : ''}${res.length} opération${res.length > 1 ? 's' : ''}${filtre === 'carte' ? '' : ' sur 12 mois'}${filtre !== 'toutes' ? ` (${nomFiltre(d)})` : ''}${exclus.length ? ` · sauf ${exclus.map((m) => `« ${m.toLowerCase()} »`).join(', ')}` : ''} · total ${fmtSigne(total)}`
+  dernierResultat = { ops: res, nom: `budget-${plage[0].slice(0, 7)}${plage[1] < '9999' && plage[1].slice(0, 7) !== plage[0].slice(0, 7) ? `_${plage[1].slice(0, 7)}` : ''}` };
+  const periode = nomPeriode(F, plage);
+  $('resultats-resume').innerHTML = res.length
+    ? `<span>${r.plage ? `Montant ${r.plage[0] === r.plage[1] ? fmt(r.plage[0]) : `de ${fmt(r.plage[0])} à ${fmt(r.plage[1])}`} · ` : ''}${res.length} opération${res.length > 1 ? 's' : ''}${periode ? ` ${echapper(periode)}` : ''}${r.exclus.length ? ` · sauf ${r.exclus.map((m) => `« ${echapper(m.toLowerCase())} »`).join(', ')}` : ''} · total <b>${fmtSigne(total)}</b></span>
+      <button class="lien-export" data-exporter="1">Exporter (CSV)</button>`
     : 'Aucune opération ne correspond.';
   opsAffichees.clear();
   let html = '', moisCourantRes = null;
@@ -474,8 +590,13 @@ async function rechercher() {
     if (m !== moisCourantRes) { moisCourantRes = m; html += `<h3 class="mois-resultat">${nomMois(m)}<span>${fmtSigne(parMois[m])}</span></h3>`; }
     html += htmlOp(o, d, true);
   }
-  if (res.length > 400) html += '<p class="vide">Seules les 400 plus récentes sont affichées : précise la recherche.</p>';
+  if (res.length > 400) html += '<p class="vide">Seules les 400 plus récentes sont affichées (l’export contient tout) : précise la recherche.</p>';
   $('resultats-liste').innerHTML = html;
+}
+$('resultats-resume').addEventListener('click', (e) => { if (e.target.closest('[data-exporter]')) exporterResultat(); });
+function exporterResultat() {
+  if (!dernierResultat?.ops.length) return;
+  exporterCsv([...dernierResultat.ops].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)), `${dernierResultat.nom}.csv`);
 }
 $('resultats-liste').addEventListener('click', (e) => {
   const b = e.target.closest('[data-op]');
@@ -570,9 +691,9 @@ function dessinerTags(ops) {
 $('liste-tags').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tag]');
   if (!b) return;
+  filtrer({ tags: [b.dataset.tag], periode: '12m' });
+  $('recherche').value = '';
   afficherPage('operations');
-  choisirFiltre('');
-  $('recherche').value = b.dataset.tag;
   rechercher();
 });
 $('form-tag-periode').addEventListener('submit', async (e) => {

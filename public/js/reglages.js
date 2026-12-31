@@ -8,7 +8,6 @@ const enCentimesSaisis = (v) => Math.round(Number(String(v).replace(',', '.')) *
 
 async function dessinerReglages() {
   const d = donnees || { connexions: [], comptes: [], categories: [], regles: [], projets: [] };
-  preparerExport(d);
   if (moi?.admin) dessinerSauvegardes();
 
   // Règles personnelles
@@ -163,7 +162,7 @@ $('connexions').addEventListener('click', async (e) => {
   const ren = e.target.closest('[data-renouveler]');
   if (ren) return renouveler(d.connexions.find((c) => c.id === ren.dataset.renouveler));
   const ret = e.target.closest('[data-retirer]');
-  if (!ret || !confirm('Retirer cette banque ? Ses comptes et opérations seront effacés de Budget.')) return;
+  if (!ret || !confirm('Retirer cette banque ? Budget ne la consultera plus. Ses comptes et tout l’historique des opérations sont conservés ; une nouvelle connexion à la même banque les reprendra.')) return;
   await api(`/api/connexions/${encodeURIComponent(ret.dataset.retirer)}`, { method: 'DELETE' }).catch((err) => alert(err.message));
   await charger();
 });
@@ -267,7 +266,7 @@ const GUIDE = [
   ['🧭', 'Le pilotage', 'Fin de mois, le salaire tombe et le compte paraît confortable… mais le crédit, les factures et les cartes arrivent juste derrière. L’onglet <b>Pilotage</b> répond à une seule question : <b>comment je serai au 10 ?</b> Il donne le solde prévu, le creux d’ici là, et <b>ce que tu peux encore dépenser</b> sans passer sous ton objectif. En dessous : tout ce qui va passer. Touche une ligne pour la changer « cette fois seulement » ; <b>Mon échéancier</b> rassemble ce qui revient chaque mois, et c’est toi qui décides de ce qu’il contient.'],
   ['🧳', 'Les projets', 'Les grosses dépenses prévues (vacances, cadeaux de Noël, impôts…) ont leur propre budget, financé par le <b>livret projets</b> : elles ne comptent pas dans le quotidien. Sur la page Comptes, chaque projet a son solde (budget moins dépensé). L’onglet <b>Projets</b> montre le plan mois par mois et le bilan de chaque projet.'],
   ['🏷️', 'Classer une opération', 'Onglet <b>Opérations</b>, puis « À classer ». Touche une opération et choisis sa catégorie. Ajoute un commentaire ou un <b>#tag</b> (#paris, #noel…) pour regrouper des dépenses de plusieurs catégories. Coche « Faire de même… » pour que l’app s’en souvienne. Pour une dépense de projet : « Projet, opération récurrente… » en bas de la fiche.'],
-  ['🔎', 'Chercher', 'La recherche fouille les 12 derniers mois : un mot, un <b>montant</b> (« 45 » trouve de 45 à 45,99 €), un <b>#tag</b>. Un <b>moins</b> exclut (« #italie -airbnb »), et les filtres « Hors projets » ou une catégorie affinent. Le total s’affiche en haut.'],
+  ['🔎', 'Chercher et filtrer', 'La recherche trouve un mot, un <b>montant</b> (« 45 » : de 45 à 45,99 €) ou un <b>#tag</b> ; un <b>moins</b> exclut (« #italie -airbnb »). Le bouton <b>Filtres</b> combine période (mois, 12 mois, dates précises, tout l’historique), catégories, projets, tags, sens et cartes. Le total s’affiche en haut, et « Exporter » donne un fichier pour Excel.'],
   ['☑️', 'Plusieurs à la fois', '<b>Appui long</b> sur une opération (ou « Sélectionner ») : coche-en plusieurs, ou « Tout sélectionner » après une recherche, puis range-les d’un coup dans une catégorie, un projet, ou ajoute-leur un tag.'],
   ['✅', 'C’est tout !', 'Les montants des budgets et des projets, ainsi que les réglages, sont gérés par l’administrateur. Pour revoir ce guide : le bouton <b>?</b> en haut de la page Comptes.'],
 ];
@@ -294,69 +293,23 @@ $('btn-guide').addEventListener('click', ouvrirGuide);
 $('btn-guide-reglages').addEventListener('click', ouvrirGuide);
 
 // ---------- export CSV ----------
-function preparerExport(d) {
-  if (!d.categories?.length) { $('bloc-export').hidden = true; return; }
-  $('bloc-export').hidden = false;
-  const min = d.premierMois || decalerMois(moisCourant(), -12);
-  for (const id of ['export-du', 'export-au']) { $(id).min = min; $(id).max = moisCourant(); }
-  if (!$('export-au').value) { $('export-au').value = moisCourant(); $('export-du').value = `${moisCourant().slice(0, 4)}-01` < min ? min : `${moisCourant().slice(0, 4)}-01`; }
-  const garder = (id, html) => { const v = $(id).value; $(id).innerHTML = html; if ([...$(id).options].some((o) => o.value === v)) $(id).value = v; };
-  garder('export-cat', '<option value="">Toutes</option><option value="__aclasser">À classer</option>'
-    + d.categories.map((c) => `<option value="${echapper(c.id)}">${echapper(c.nom)}</option>`).join(''));
-  garder('export-projet', '<option value="">Toutes les opérations</option><option value="__sans">Hors projets</option><option value="__tous">Tous les projets</option>'
-    + [...d.projets].sort((a, b) => b.debut.localeCompare(a.debut)).map((p) => `<option value="${echapper(p.id)}">${echapper(p.nom)}</option>`).join(''));
-  chargerHistorique().then(majSuggestionsTags).catch(() => {});
-  $('export-resume').textContent = '';
-}
-$('form-export').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-export]');
-  if (!b) return;
-  const m = moisCourant(), an = m.slice(0, 4), min = $('export-du').min;
-  const [du, au] = { mois: [m, m], 3: [decalerMois(m, -2), m], annee: [`${an}-01`, m], 'annee-1': [`${an - 1}-01`, `${an - 1}-12`], tout: [min, m] }[b.dataset.export];
-  $('export-du').value = du < min ? min : du;
-  $('export-au').value = au;
-});
+// Depuis les résultats de l'onglet Opérations (filtres et recherche) : un fichier pour Excel ou Claude.
 const champCsv = (v) => { const t = v == null ? '' : String(v); return /[";\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 const montantCsv = (c) => (c / 100).toFixed(2).replace('.', ',');
-$('form-export').addEventListener('submit', async (e) => {
-  e.preventDefault();
+async function exporterCsv(ops, nom) {
   const d = donnees;
-  let du = $('export-du').value, au = $('export-au').value;
-  if (du > au) [du, au] = [au, du];
-  $('export-resume').textContent = 'Préparation…';
-  let r;
-  try { r = await api(`/api/historique?depuis=${du}`); } catch (err) { $('export-resume').textContent = err.message; return; }
-  preparerRegles(d);
-  const sens = $('export-sens').value, cat = $('export-cat').value, projet = $('export-projet').value;
-  const tag = $('export-tag').value.trim() ? nettoyerTag($('export-tag').value) : '';
-  const epargne = $('export-epargne').checked;
   const types = Object.fromEntries(TYPES);
-  const ops = r.operations.map((o) => enrichir(o, d)).filter((o) => {
-    const m = o.date.slice(0, 7);
-    if (m < du || m > au) return false;
-    if (o.epargne && !epargne) return false;
-    if (sens === 'depenses' && o.montant >= 0) return false;
-    if (sens === 'revenus' && o.montant <= 0) return false;
-    if (cat === '__aclasser' ? o.cat || o.projet || o.epargne : cat && o.cat !== cat) return false;
-    if (projet === '__sans' ? o.projet : projet === '__tous' ? !o.projet : projet && o.projet !== projet) return false;
-    if (tag && !(o.tagsListe || []).includes(tag)) return false;
-    return true;
-  }).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-  if (!ops.length) { $('export-resume').textContent = 'Aucune opération ne correspond à ces filtres.'; return; }
   const comptes = Object.fromEntries(d.comptes.map((c) => [c.id, c.nom]));
   const entetes = ['Date', 'Date de débit', 'Mois', 'Libellé', 'Contrepartie', 'Montant', 'Catégorie', 'Type de catégorie', 'Projet', 'Tags', 'Commentaire', 'Carte', 'Compte', 'Statut'];
   const lignes = ops.map((o) => {
     const c = d.categories.find((x) => x.id === o.cat);
     return [o.date, o.date_compta || o.date, o.date.slice(0, 7), o.libelle, o.contrepartie, montantCsv(o.montant),
       o.epargne ? 'Épargne' : c?.nom || 'À classer', o.epargne ? '' : types[c?.type] || '', o.projetNom || '', (o.tagsListe || []).join(' '), o.commentaire || '',
-      o.carte ? nomCarte(d, o.carte) : '', comptes[o.compte] || '', o.statut === 'AVNR' ? 'Carte, pas encore débitée' : 'Débitée'];
+      o.carte ? nomCarte(d, o.carte) : '', comptes[o.compte] || '', o.statut === 'AVNR' ? 'Carte, pas encore débitée' : o.statut === 'PDNG' ? 'En cours' : 'Débitée'];
   });
   // Point-virgule et virgule décimale : ce qu'Excel attend en français. BOM pour les accents.
-  const csv = '﻿' + [entetes, ...lignes].map((l) => l.map(champCsv).join(';')).join('\r\n');
-  const nom = `budget-${du}${au !== du ? `_${au}` : ''}.csv`;
+  const csv = '\ufeff' + [entetes, ...lignes].map((l) => l.map(champCsv).join(';')).join('\r\n');
   const fichier = new File([csv], nom, { type: 'text/csv' });
-  const total = ops.reduce((t, o) => t + o.montant, 0);
-  $('export-resume').textContent = `${ops.length} opération${ops.length > 1 ? 's' : ''} · total ${fmtSigne(total)}`;
   // iPhone : la feuille de partage (Fichiers, Mail, Claude…) ; ailleurs, un téléchargement.
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   if (ios && navigator.canShare?.({ files: [fichier] })) {
@@ -366,7 +319,8 @@ $('form-export').addEventListener('submit', async (e) => {
   const a = Object.assign(document.createElement('a'), { href: url, download: nom });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-});
+  statut(`Export : ${ops.length} opération${ops.length > 1 ? 's' : ''}`);
+}
 
 // ---------- sauvegarde ----------
 const nomSauvegarde = (s) => (s.id === 'avant-restauration' ? 'Juste avant la dernière restauration' : `Sauvegarde de ${nomMois(s.id)}`);

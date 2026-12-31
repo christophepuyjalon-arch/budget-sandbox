@@ -12,9 +12,6 @@ function barre(nom, depense, budget, detail, cat) {
 const moisCourt = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
 const periode = (p) => (p.debut === p.fin ? moisCourt(p.debut) : `${moisCourt(p.debut)} → ${moisCourt(p.fin)}`);
 
-// Catégorie filtrée dans Opérations (posée depuis Comptes ou un graphique).
-let filtreCat = null;
-
 function dessinerAlertes(d) {
   const alertes = [];
   const dans = (iso) => Math.round((Date.parse(iso) - Date.now()) / 86400000);
@@ -881,7 +878,8 @@ $('ligne-atterrissage').addEventListener('click', () => {
 let aVenirAffiches = [];
 function aVenirCategorie(d) {
   aVenirAffiches = [];
-  if (filtre !== 'categorie' || d.mois !== moisCourant() || !prevision) return '';
+  if (F.cats.length !== 1 || nbFiltres(F) !== 1 || d.mois !== moisCourant() || !prevision) return '';
+  const filtreCat = F.cats[0];
   const auj = aujourdhui(), fin = `${d.mois}-${String(joursDansMois(d.mois)).padStart(2, '0')}`;
   aVenirAffiches = prevision.evenements.filter((e) => e.cat === filtreCat && !e.carte && e.date > auj && e.date <= fin);
   if (!aVenirAffiches.length) return '';

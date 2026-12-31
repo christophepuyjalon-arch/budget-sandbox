@@ -151,8 +151,9 @@
   <header class="entete"><h1>Opérations</h1><button id="btn-selection" class="secondaire petit-bouton" aria-pressed="false">Sélectionner</button></header>
   <div class="recherche" role="search">
     <input id="recherche" type="search" placeholder="Libellé, montant, #tag… (-mot pour exclure)" aria-label="Rechercher dans toutes les opérations" autocomplete="off">
+    <button id="btn-filtres" class="bouton-filtres" aria-haspopup="dialog">Filtres</button>
   </div>
-  <div id="puces-filtre" class="puces-filtre" role="group" aria-label="Filtrer par catégorie"></div>
+  <div id="puces-filtre" class="puces-filtre" role="group" aria-label="Filtres actifs"></div>
   <div id="resultats" hidden>
     <p id="resultats-resume" class="resume-recherche"></p>
     <div id="resultats-liste" class="operations"></div>
@@ -435,30 +436,6 @@
     <ul id="liste-regles" class="liste"></ul>
   </section>
 
-  <section class="bloc" id="bloc-export">
-    <h2>Exporter les opérations</h2>
-    <p class="discret-texte">Un fichier CSV avec catégorie, projet, tags et commentaire, à ouvrir dans Excel ou Google Sheets, ou à donner à Claude pour poser tes questions.</p>
-    <form id="form-export">
-      <div class="deux">
-        <div><label for="export-du">Du</label><input id="export-du" type="month" required></div>
-        <div><label for="export-au">Au</label><input id="export-au" type="month" required></div>
-      </div>
-      <div class="puces petites raccourcis-export" role="group" aria-label="Période rapide">
-        <button type="button" data-export="mois">Ce mois</button><button type="button" data-export="3">3 derniers mois</button><button type="button" data-export="annee">Cette année</button><button type="button" data-export="annee-1">L’an dernier</button><button type="button" data-export="tout">Tout</button>
-      </div>
-      <label for="export-sens">Opérations</label>
-      <select id="export-sens"><option value="">Toutes</option><option value="depenses">Dépenses seulement</option><option value="revenus">Rentrées seulement</option></select>
-      <label for="export-cat">Catégorie</label>
-      <select id="export-cat"></select>
-      <label for="export-projet">Projet</label>
-      <select id="export-projet"></select>
-      <label for="export-tag">Tag <small>(facultatif)</small></label>
-      <input id="export-tag" placeholder="#paris" autocapitalize="none" autocomplete="off" list="tags-connus">
-      <label class="case"><input type="checkbox" id="export-epargne"> Inclure les comptes d’épargne</label>
-      <p id="export-resume" class="discret-texte" aria-live="polite"></p>
-      <button type="submit" class="principal">Exporter</button>
-    </form>
-  </section>
 
   <section class="bloc" id="bloc-sauvegarde" hidden>
     <h2>Sauvegarde</h2>
@@ -580,6 +557,17 @@
 </dialog>
 
 <!-- ===== Opération récurrente ===== -->
+<dialog id="dlg-filtres" class="fiche feuille-filtres">
+  <form method="dialog">
+    <h2>Filtres</h2>
+    <div id="filtres-corps"></div>
+    <div class="filtres-pied">
+      <button type="button" id="btn-filtres-reset" class="secondaire">Réinitialiser</button>
+      <button value="appliquer" id="btn-filtres-appliquer" class="principal">Appliquer</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlg-echeancier" class="fiche">
   <form method="dialog">
     <h2>Mon échéancier</h2>

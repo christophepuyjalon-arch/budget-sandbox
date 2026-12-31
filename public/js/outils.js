@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 49;
+const VERSION_APP = 50;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -29,7 +29,6 @@ let moi = null;
 let donnees = null;
 let mois = moisCourant();
 let invitationInstall = null;
-let filtre = 'toutes';
 
 class NonActive extends Error {}
 

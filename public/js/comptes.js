@@ -70,7 +70,7 @@ function dessinerComptes() {
   $('comptes-a-classer').textContent = `${k.aClasser} opération${k.aClasser > 1 ? 's' : ''} à classer ›`;
   if (compteOuvert) ouvrirReleve(compteOuvert);
 }
-$('comptes-a-classer').addEventListener('click', () => { filtre = 'aclasser'; afficherPage('operations'); });
+$('comptes-a-classer').addEventListener('click', () => { filtrer({ aClasser: true }); afficherPage('operations'); });
 
 // Relevé d'un compte : solde de départ (budget du mois), puis chaque opération avec le solde après.
 let compteOuvert = null;
@@ -90,7 +90,7 @@ function ouvrirReleve(cle) {
   if (cle === 'livret') { ouvrirReleveLivret(); return; }
   if (cle.startsWith('p:')) { ouvrirReleveProjet(cle.slice(2)); return; }
   if (cle === 'projets') { ouvrirReleveProjet('*'); return; }
-  if (cle === 'banque') { filtre = 'toutes'; afficherPage('operations'); return; }
+  if (cle === 'banque') { filtrer(); afficherPage('operations'); return; }
   if (cle.startsWith('carte:')) { afficherPage('operations'); choisirFiltre(`k:${cle.slice(6)}`); return; }
   const tous = comptesVirtuels(d, k).flatMap((c) => [c, ...c.sous]);
   const compte = tous.find((c) => c.cle === cle);

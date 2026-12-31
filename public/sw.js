@@ -2,7 +2,7 @@
 // Les données (/api/...) ne passent jamais par le cache du service worker :
 // l'app garde elle-même la dernière version reçue.
 const CACHE = 'budget-v45';
-const COQUILLE = ['/', '/style.css', '/app.js', '/vendor/qrcode.js', '/vendor/chart.umd.js', '/manifest.webmanifest', '/icons/icon-192.png'];
+const COQUILLE = ['/', '/style.css', '/js/outils.js', '/js/noyau.js', '/js/operations.js', '/js/pilotage.js', '/js/graphiques.js', '/js/projets.js', '/js/comptes.js', '/js/reglages.js', '/js/demarrage.js', '/vendor/qrcode.js', '/vendor/chart.umd.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(COQUILLE)).then(() => self.skipWaiting()));

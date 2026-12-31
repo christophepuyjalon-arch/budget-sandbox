@@ -284,7 +284,19 @@ async function router(req, env) {
       };
       return Object.keys(x).length ? [String(cle).slice(0, 100), x] : null;
     }).filter(Boolean));
-    await ecrireReglage(env, 'prevision', { ignores, ajouts, modifs, recurrentes, exceptions }).run();
+    // Échéancier figé (null tant qu'il n'est pas créé), suggestions refusées, montant mensuel des cartes validé.
+    const mois = (v) => (/^\d{4}-\d{2}$/.test(v || '') ? v : null);
+    const echeancier = Array.isArray(c.echeancier) ? c.echeancier.slice(0, 150)
+      .filter((e) => e?.base && Number.isFinite(Number(e.montant)) && Number(e.montant) !== 0)
+      .map((e) => ({ id: String(e.id || crypto.randomUUID()).slice(0, 40), base: String(e.base).slice(0, 80), libelle: String(e.libelle || '').slice(0, 80) || 'Échéance',
+        montant: Math.round(Number(e.montant)), jour: Math.min(31, Math.max(1, Math.round(Number(e.jour) || 1))),
+        frequence: ['annuel', 'hebdo', 'quinzaine'].includes(e.frequence) ? e.frequence : 'mensuel',
+        ...(e.frequence === 'annuel' ? { mois: Math.min(12, Math.max(1, Math.round(Number(e.mois) || 1))) } : {}),
+        ...(mois(e.fin) ? { fin: e.fin } : {}),
+        ...(/^\d{4}-\d{2}-\d{2}$/.test(e.depuis || '') ? { depuis: e.depuis } : {}) })) : null;
+    const refuses = [...new Set((c.refuses || []).map((x) => String(x).slice(0, 80)))].slice(0, 300);
+    const carte = Number(c.carte) > 0 ? Math.round(Number(c.carte)) : null;
+    await ecrireReglage(env, 'prevision', { ignores, ajouts, modifs, recurrentes, exceptions, echeancier, refuses, carte }).run();
     return repondre({ ok: true });
   }
 

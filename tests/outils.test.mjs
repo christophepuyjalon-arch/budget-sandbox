@@ -155,3 +155,19 @@ test('récurrences : une facture en plus n’est pas une échéance avancée', (
   const r = o31.detecterRecurrences([edf('2026-10-05'), edf('2026-11-05'), edf('2026-12-04'), edf('2026-12-27', -31000)], donneesBase())[0];
   assert.equal(r.avance, 0, 'la régularisation du 27 ne remplace pas l’échéance de janvier');
 });
+
+test('échéancier : dates prévues et pointage à quelques jours près', () => {
+  const o31 = chargerOutils('2026-12-31T12:00:00');
+  const sal = { id: 's', base: '+SALAIRE ACME', libelle: 'Salaire', montant: 320000, jour: 30, frequence: 'mensuel' };
+  pareil(o31.datesEcheance(sal, '2026-12-21', '2027-03-10'), ['2026-12-30', '2027-01-30', '2027-02-28']);
+  const imp = { ...sal, id: 'i', jour: 15, frequence: 'mensuel', fin: '2027-01' };
+  assert.equal(o31.datesEcheance(imp, '2026-12-01', '2027-06-30').length, 2, 'arrêt après la date de fin');
+  const tf = { ...sal, id: 't', frequence: 'annuel', mois: 10, jour: 15 };
+  pareil(o31.datesEcheance(tf, '2026-12-01', '2027-12-31'), ['2027-10-15']);
+  // Salaire de janvier versé le 29 décembre : pointé, donc plus prévu.
+  const ops = [{ libelle: 'VIR SALAIRE ACME', montant: 318000, date: '2026-12-29', date_compta: '2026-12-29' },
+    { libelle: 'VIR SALAIRE ACME', montant: 320000, date: '2026-11-28', date_compta: '2026-11-28' }];
+  sal.base = o31.cleRecurrence(ops[0]);
+  const p = o31.pointerEcheances([sal], ops, '2026-12-31', '2027-02-10');
+  pareil(p.map((x) => [x.nominale, !!x.op]), [['2026-12-30', true], ['2027-01-30', false]]);
+});

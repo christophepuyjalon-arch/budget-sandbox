@@ -126,6 +126,7 @@
     <section aria-labelledby="chrono-titre">
       <h3 class="titre-section" id="chrono-titre">D’ici là</h3>
       <div id="chrono" class="chrono"></div>
+      <button id="btn-echeancier" class="ligne-echeancier"></button>
       <button id="btn-ajout-prevu" class="secondaire">Ajouter une opération prévue</button>
       <p class="discret-texte">Calculé à partir des opérations qui reviennent (salaires, prêt, factures…), des paiements carte à débiter et du rythme habituel des cartes. Touche une ligne pour la corriger ou l’ignorer.</p>
     </section>
@@ -579,6 +580,45 @@
 </dialog>
 
 <!-- ===== Opération récurrente ===== -->
+<dialog id="dlg-echeancier" class="fiche">
+  <form method="dialog">
+    <h2>Mon échéancier</h2>
+    <p class="discret-texte">Ce qui revient : seules ces lignes comptent dans la prévision. Chacune est cochée toute seule quand l’opération passe en banque, même avec quelques jours d’avance ou de retard.</p>
+    <div id="ech-resume" class="ech-resume"></div>
+    <div id="ech-liste"></div>
+    <button type="button" id="btn-ech-ajout" class="secondaire">Ajouter une échéance</button>
+    <section id="ech-carte" class="ech-carte"></section>
+    <section id="ech-suggestions"></section>
+    <button value="fermer" class="principal ech-fermer">Fermer</button>
+  </form>
+</dialog>
+
+<dialog id="dlg-echeance" class="fiche">
+  <form method="dialog" novalidate>
+    <h2 id="eche-titre">Échéance</h2>
+    <label for="eche-libelle">Libellé</label><input id="eche-libelle" maxlength="80" placeholder="ex. Salaire, Crédit maison, Impôts">
+    <div class="deux">
+      <div><label for="eche-montant">Montant (€)</label><input id="eche-montant" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      <div><label for="eche-sens">Sens</label><select id="eche-sens"><option value="-1">Dépense</option><option value="1">Rentrée d’argent</option></select></div>
+    </div>
+    <div class="deux">
+      <div><label for="eche-frequence">Rythme</label><select id="eche-frequence">
+        <option value="mensuel">Chaque mois</option><option value="annuel">Une fois par an</option>
+        <option value="hebdo">Chaque semaine</option><option value="quinzaine">Toutes les 2 semaines</option></select></div>
+      <div id="eche-ligne-jour"><label for="eche-jour">Jour du mois</label><input id="eche-jour" type="number" inputmode="numeric" min="1" max="31"></div>
+      <div id="eche-ligne-depuis" hidden><label for="eche-depuis">Prochaine fois</label><input id="eche-depuis" type="date"></div>
+    </div>
+    <div id="eche-ligne-mois" hidden><label for="eche-mois">Mois</label><select id="eche-mois"></select></div>
+    <label for="eche-fin">Jusqu’en (facultatif)</label><input id="eche-fin" type="month">
+    <p class="discret-texte" id="eche-pointage"></p>
+    <div class="deux boutons">
+      <button value="annuler" class="secondaire">Annuler</button>
+      <button value="ok" class="principal">Enregistrer</button>
+    </div>
+    <button value="supprimer" id="eche-supprimer" class="secondaire danger">Retirer de l’échéancier</button>
+  </form>
+</dialog>
+
 <dialog id="dlg-recurrente" class="fiche">
   <form method="dialog" id="form-recurrente" novalidate>
     <p class="fiche-date" id="rec-type">Opération qui revient</p>

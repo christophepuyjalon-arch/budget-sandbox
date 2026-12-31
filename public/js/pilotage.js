@@ -137,10 +137,33 @@ function calculerPrevision() {
     evenements.push({ date: x?.saute ? date : dt, nominale, libelle: r.libelle, montant: x?.saute ? 0 : x?.montant ?? r.montant,
       cle: r.cle, retard: retard && !x?.date, recurrence: r, cat: r.cat, exception: x || null, saute: !!x?.saute });
   };
-  for (const detecte of recurrences) {
+  // Échéancier figé : seules les échéances choisies comptent ; celles déjà passées en banque
+  // (à quelques jours près, en avance ou en retard) ne sont plus prévues.
+  const echeancier = d.prevision?.echeancier || null;
+  const effectives = [];
+  let suggestions = [];
+  if (echeancier) {
+    const reelles = ops.filter((o) => courantsIds.has(o.compte) && !o.carte && o.statut === 'BOOK' && (o.date_compta || o.date) <= auj);
+    for (const x of pointerEcheances(echeancier, reelles, auj, horizon)) {
+      const e = x.e;
+      const r = { cle: `e:${e.id}`, libelle: e.libelle, montant: e.montant, jour: e.jour, frequence: e.frequence || 'mensuel', echeance: e,
+        detecte: { montant: e.montant, jour: e.jour }, cat: categorieDe({ libelle: e.libelle, contrepartie: null, montant: e.montant, categorie: null }, d) };
+      if (x.op) {
+        if (x.nominale > auj) dejaRecues.push({ libelle: e.libelle, montant: x.op.montant, date: x.op.date_compta || x.op.date, prevue: x.nominale });
+        continue;
+      }
+      pousser(r, x.nominale, x.nominale <= auj ? lendemain(auj) : x.nominale, x.nominale <= auj);
+    }
+    // Ce que la détection voit revenir et qui n'est pas dans l'échéancier : des suggestions, sans effet sur la prévision.
+    const bases = new Set(echeancier.map((e) => e.base));
+    const refuses = new Set(d.prevision?.refuses || []);
+    suggestions = recurrences.filter((r) => !bases.has(r.cle) && !refuses.has(r.cle));
+  }
+  for (const detecte of (echeancier ? [] : recurrences)) {
     if (ignores.has(detecte.cle)) continue;
     const m = modifs[detecte.cle];
     const r = { ...detecte, ...(m || {}), detecte, modifie: !!m };
+    effectives.push(r);
     if (r.periode) {
       // Rythme régulier : de période en période depuis la dernière opération.
       // Une échéance déjà dépassée (pas encore passée en banque) est prévue pour demain.
@@ -192,7 +215,9 @@ function calculerPrevision() {
   const achats90 = ops.filter((o) => o.carte && !o.epargne && o.montant < 0 && o.date > debut90 && o.date <= auj);
   const premierAchat = achats90.reduce((m, o) => (o.date < m ? o.date : m), auj);
   const joursObserves = Math.max(30, Math.round((Date.parse(auj) - Date.parse(premierAchat)) / 86400000));
-  const parJour = achats90.reduce((t, o) => t + o.montant, 0) / joursObserves;
+  const parJourEstime = achats90.reduce((t, o) => t + o.montant, 0) / joursObserves;
+  // Montant mensuel des cartes validé à la main : il remplace le rythme observé.
+  const parJour = d.prevision?.carte ? -d.prevision.carte / 30.44 : parJourEstime;
   const aDebiter = ops.filter((o) => o.statut === 'AVNR' && !o.epargne);
   const nbJoursEntre = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000));
   let datePrel = dateDuMois(m0, jourCarte) > auj ? dateDuMois(m0, jourCarte) : dateDuMois(m1, jourCarte);
@@ -234,7 +259,7 @@ function calculerPrevision() {
     if (j === `${m0}-${String(nb).padStart(2, '0')}`) fin = solde;
   }
   if (fin === null) fin = prevu[prevu.length - 1][1];
-  return { reel, prevu, evenements, bas, fin, horizon, cible, cartes, parJour, dejaRecues };
+  return { reel, prevu, evenements, bas, fin, horizon, cible, cartes, parJour, parJourEstime, dejaRecues, echeancier, effectives, suggestions };
 }
 
 // Le repère : le jour du mois à regarder (le 10 par défaut, réglable sur chaque téléphone).
@@ -339,6 +364,8 @@ async function dessinerPrevision() {
     + `<span><i class="trait-repere"></i>Le ${jourCible()}</span>`;
 
   dessinerChrono(p);
+  majBoutonEcheancier(p);
+  if ($('dlg-echeancier').open) dessinerEcheancier();
   majCreuxMoisDernier();
   majConseil();
   majLigneAtterrissage();
@@ -396,7 +423,9 @@ $('btn-jour-cible').addEventListener('click', () => {
 
 async function enregistrerPrevision(modif) {
   const pr = { ignores: [...(donnees.prevision?.ignores || [])], ajouts: [...(donnees.prevision?.ajouts || [])], modifs: { ...(donnees.prevision?.modifs || {}) },
-    recurrentes: [...(donnees.prevision?.recurrentes || [])], exceptions: { ...(donnees.prevision?.exceptions || {}) } };
+    recurrentes: [...(donnees.prevision?.recurrentes || [])], exceptions: { ...(donnees.prevision?.exceptions || {}) },
+    echeancier: donnees.prevision?.echeancier ? donnees.prevision.echeancier.map((e) => ({ ...e })) : null,
+    refuses: [...(donnees.prevision?.refuses || [])], carte: donnees.prevision?.carte ?? null };
   modif(pr);
   try { await api('/api/prevision', { method: 'PUT', body: JSON.stringify(pr) }); await charger({ garderHistorique: true }); } catch (e) { alert(e.message); }
 }
@@ -418,7 +447,14 @@ function choisirPortee(portee) {
   $('rec-fois').hidden = portee !== 'fois';
   $('rec-toutes').hidden = portee !== 'toutes';
 }
-document.querySelectorAll('[data-portee]').forEach((b) => b.addEventListener('click', () => choisirPortee(b.dataset.portee)));
+document.querySelectorAll('[data-portee]').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.portee === 'toutes' && recurrenceOuverte?.echeance) {
+    $('dlg-recurrente').close('annuler');
+    ouvrirEcheance(recurrenceOuverte.echeance);
+    return;
+  }
+  choisirPortee(b.dataset.portee);
+}));
 function ouvrirRecurrence(r, ev = null) {
   recurrenceOuverte = r;
   echeanceOuverte = ev?.nominale ? ev : null;
@@ -603,6 +639,8 @@ $('btn-analyse-partager').addEventListener('click', async () => {
 // ---------- déclarer une opération récurrente depuis sa fiche ----------
 function recurrentePersoDe(o) {
   const base = cleRecurrence(o);
+  const ech = donnees.prevision?.echeancier;
+  if (ech) return ech.find((e) => e.base === base && Math.abs(e.montant - o.montant) <= Math.abs(e.montant) * 0.5) || null;
   return (donnees.prevision?.recurrentes || []).find((r) => r.base === base && Math.abs(r.montant - o.montant) <= Math.max(100, Math.abs(r.montant) * 0.05));
 }
 function majFicheRecurrente() {
@@ -617,6 +655,10 @@ function majFicheRecurrente() {
   const libelleBouton = () => ($('fiche-frequence').value === 'mensuel' ? `Prévoir chaque mois, le ${jour}` : `Prévoir ${nomRythme($('fiche-frequence').value)}`);
   $('btn-fiche-recurrente').textContent = r ? 'Ne plus prévoir' : libelleBouton();
   $('fiche-frequence').onchange = () => { $('btn-fiche-recurrente').textContent = libelleBouton(); };
+  if (donnees.prevision?.echeancier) {
+    $('fiche-recurrente-etat').textContent = r ? `Dans l’échéancier : ${quandEcheance(r)} (${fmtSigne(r.montant)}).` : '';
+    return;
+  }
   $('fiche-recurrente-etat').textContent = !r ? ''
     : (r.frequence || 'mensuel') === 'mensuel' ? `Prévue le ${r.jour} de chaque mois (${fmtSigne(r.montant)}). Modifiable depuis la prévision.`
     : `Prévue ${nomRythme(r.frequence)} (${fmtSigne(r.montant)}). Modifiable depuis la prévision.`;
@@ -625,6 +667,16 @@ $('btn-fiche-recurrente').addEventListener('click', async () => {
   const o = ficheOp;
   if (!o) return;
   const r = recurrentePersoDe(o);
+  if (donnees.prevision?.echeancier) {
+    const freq = $('fiche-frequence').value === '4sem' ? 'mensuel' : $('fiche-frequence').value;
+    await enregistrerPrevision((pr) => {
+      if (r) pr.echeancier = pr.echeancier.filter((e) => e.id !== r.id);
+      else pr.echeancier.push({ id: crypto.randomUUID?.() || String(Date.now()), base: cleRecurrence(o), libelle: o.libelle, montant: o.montant,
+        jour: Number((o.date_compta || o.date).slice(8, 10)), frequence: freq, depuis: o.date_compta || o.date });
+    });
+    majFicheRecurrente();
+    return;
+  }
   await enregistrerPrevision((pr) => {
     if (r) pr.recurrentes = pr.recurrentes.filter((x) => x.id !== r.id);
     else pr.recurrentes.push({ id: crypto.randomUUID?.() || String(Date.now()), base: cleRecurrence(o), libelle: o.libelle, montant: o.montant,
@@ -973,3 +1025,153 @@ function majConseil() {
   $('conseil').hidden = false;
 }
 $('conseil-fermer').addEventListener('click', () => { ecrire('conseil-masque', aujourdhui()); $('conseil').hidden = true; });
+
+
+// ---------- échéancier ----------
+// Ce que l'on fige soi-même : les échéances qui reviennent. La détection ne fait que suggérer.
+const NOMS_MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+$('eche-mois').innerHTML = NOMS_MOIS.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
+const nomMoisAnnee = (m) => `${NOMS_MOIS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+function quandEcheance(e) {
+  const f = e.frequence || 'mensuel';
+  if (f === 'annuel') return `le ${e.jour} ${NOMS_MOIS[e.mois - 1]}`;
+  if (f === 'hebdo' || f === 'quinzaine') return nomRythme(f);
+  return `le ${e.jour} de chaque mois`;
+}
+function majBoutonEcheancier(p) {
+  const b = $('btn-echeancier');
+  if (!p.echeancier) {
+    b.innerHTML = '<span>Prévision automatique</span><small>Fige-la toi-même : je pré-remplis ton échéancier avec ce qui est prévu aujourd’hui ›</small>';
+    b.classList.add('a-creer');
+    return;
+  }
+  b.classList.remove('a-creer');
+  const n = p.echeancier.length, sg = p.suggestions.length;
+  b.innerHTML = `<span>Mon échéancier</span><small>${n} échéance${n > 1 ? 's' : ''}${sg ? ` · <b>${sg} suggestion${sg > 1 ? 's' : ''}</b>` : ''} ›</small>`;
+}
+$('btn-echeancier').addEventListener('click', async () => {
+  if (!prevision) return;
+  if (!prevision.echeancier) {
+    const n = prevision.effectives.length;
+    if (!confirm(`Créer ton échéancier avec les ${n} opérations prévues aujourd’hui ?\n\nEnsuite, seules les lignes de ton échéancier compteront : tu les corriges, tu en ajoutes, tu en retires. Ce que l’appli détecte de nouveau te sera seulement suggéré.`)) return;
+    const liste = prevision.effectives.map((r) => ({
+      id: crypto.randomUUID?.() || String(Math.random()).slice(2), base: r.perso?.base || r.cle, libelle: r.libelle, montant: r.montant, jour: r.jour,
+      frequence: ['hebdo', 'quinzaine'].includes(r.frequence) ? r.frequence : 'mensuel', ...(r.derniere ? { depuis: r.derniere } : {}),
+    }));
+    await enregistrerPrevision((pr) => { pr.echeancier = liste; pr.recurrentes = []; });
+  }
+  dessinerEcheancier();
+  $('dlg-echeancier').showModal();
+});
+
+function dessinerEcheancier() {
+  const p = prevision, ech = donnees.prevision?.echeancier || [];
+  const tri = (a, b) => (a.frequence === 'annuel') - (b.frequence === 'annuel') || a.jour - b.jour;
+  const groupes = [['Revenus', ech.filter((e) => e.montant > 0).sort(tri)], ['Dépenses', ech.filter((e) => e.montant < 0).sort(tri)]];
+  const revenus = ech.filter((e) => e.montant > 0).reduce((t, e) => t + parMoisEcheance(e), 0);
+  const depenses = ech.filter((e) => e.montant < 0).reduce((t, e) => t + parMoisEcheance(e), 0);
+  const carte = donnees.prevision?.carte ?? Math.round(-(p?.parJourEstime || 0) * 30.44);
+  const reste = revenus + depenses - carte;
+  $('ech-resume').innerHTML = `<div><span>Revenus / mois</span><b class="positif">${fmt(revenus)}</b></div>
+    <div><span>Échéances / mois</span><b>${fmt(-depenses)}</b></div>
+    <div><span>Cartes / mois</span><b>${fmt(carte)}</b></div>
+    <div class="ech-reste"><span>Reste chaque mois</span><b class="${reste < 0 ? 'negatif' : 'positif'}">${fmtSigne(Math.round(reste))}</b></div>`;
+  $('ech-liste').innerHTML = groupes.filter(([, l]) => l.length).map(([titre, l]) => `<h3 class="titre-section">${titre}</h3>
+    <ul class="lignes a-venir-liste">${l.map((e) => `<li><button type="button" data-ech="${echapper(e.id)}">
+      <span class="quand">${e.frequence === 'annuel' ? `${e.jour} ${NOMS_MOIS[e.mois - 1].slice(0, 4)}.` : e.frequence === 'hebdo' || e.frequence === 'quinzaine' ? (e.frequence === 'hebdo' ? 'semaine' : '2 sem.') : `le ${e.jour}`}</span>
+      <span class="quoi">${echapper(e.libelle)}${e.frequence === 'annuel' ? ' <small>(par an)</small>' : ''}${e.fin ? ` <small>(jusqu’en ${nomMoisAnnee(e.fin)})</small>` : ''}</span>
+      <b class="${e.montant > 0 ? 'positif' : ''}">${fmtSigne(e.montant)}</b></button></li>`).join('')}</ul>`).join('')
+    || '<p class="vide">Aucune échéance pour l’instant.</p>';
+  // Cartes : estimation proposée, montant validé à la main.
+  const estime = Math.round(-(p?.parJourEstime || 0) * 30.44 / 1000) * 1000;
+  const valide = donnees.prevision?.carte;
+  $('ech-carte').innerHTML = `<h3 class="titre-section">Cartes à débit différé</h3>`
+    + (valide
+      ? `<p>Achats retenus : <b>${fmt(valide)} par mois</b>. Rythme des 3 derniers mois : environ ${fmt(estime)}.</p>
+        <div class="deux"><button type="button" class="secondaire" data-carte="changer">Changer</button><button type="button" class="secondaire" data-carte="auto">Suivre le rythme observé</button></div>`
+      : `<p>Les achats à venir sont estimés au rythme des 3 derniers mois : environ <b>${fmt(estime)} par mois</b>. Valide ce montant ou fixe le tien.</p>
+        <div class="deux"><button type="button" class="principal" data-carte="valider">Valider ${fmt(estime)}</button><button type="button" class="secondaire" data-carte="changer">Autre montant</button></div>`)
+    + '<p class="discret-texte">Les achats déjà faits sont toujours comptés au centime ; ce montant sert seulement pour ceux d’ici l’arrêté du relevé.</p>';
+  $('ech-carte').dataset.estime = estime;
+  const sg = p?.suggestions || [];
+  $('ech-suggestions').innerHTML = sg.length ? `<h3 class="titre-section">Suggestions</h3>
+    <p class="discret-texte">Ces opérations semblent revenir. Elles ne comptent pas tant que tu ne les ajoutes pas.</p>
+    <ul class="suggestions-ech">${sg.map((r, i) => `<li><span><b>${echapper(r.libelle)}</b><small>${fmtSigne(r.montant)} · ${r.periode ? nomRythme(r.frequence) : `vers le ${r.jour} de chaque mois`}</small></span>
+      <button type="button" class="secondaire" data-sugg="${i}" data-faire="non">Non</button><button type="button" class="principal" data-sugg="${i}" data-faire="oui">Ajouter</button></li>`).join('')}</ul>` : '';
+}
+$('dlg-echeancier').addEventListener('click', async (ev) => {
+  const ligne = ev.target.closest('[data-ech]');
+  if (ligne) { ouvrirEcheance(donnees.prevision.echeancier.find((e) => e.id === ligne.dataset.ech)); return; }
+  const c = ev.target.closest('[data-carte]');
+  if (c) {
+    if (c.dataset.carte === 'auto') return enregistrerPrevision((pr) => { pr.carte = null; });
+    let montant = Number($('ech-carte').dataset.estime);
+    if (c.dataset.carte === 'changer') {
+      const r = prompt('Achats carte par mois (€) :', String(Math.round((donnees.prevision?.carte || montant) / 100)));
+      if (r == null) return;
+      montant = enCentimesSaisis(r);
+      if (!(montant > 0)) { alert('Indique un montant.'); return; }
+    }
+    return enregistrerPrevision((pr) => { pr.carte = Math.abs(montant); });
+  }
+  const sgb = ev.target.closest('[data-sugg]');
+  if (sgb) {
+    const r = prevision.suggestions[sgb.dataset.sugg];
+    if (sgb.dataset.faire === 'non') return enregistrerPrevision((pr) => { pr.refuses.push(r.cle); });
+    return enregistrerPrevision((pr) => {
+      pr.echeancier.push({ id: crypto.randomUUID?.() || String(Date.now()), base: r.cle, libelle: r.libelle, montant: r.montant, jour: r.jour,
+        frequence: ['hebdo', 'quinzaine'].includes(r.frequence) ? r.frequence : 'mensuel', ...(r.derniere ? { depuis: r.derniere } : {}) });
+    });
+  }
+});
+$('btn-ech-ajout').addEventListener('click', () => ouvrirEcheance(null));
+
+let echeanceEditee = null;
+function majChampsEcheance() {
+  const f = $('eche-frequence').value;
+  const regulier = f === 'hebdo' || f === 'quinzaine';
+  $('eche-ligne-jour').hidden = regulier;
+  $('eche-ligne-depuis').hidden = !regulier;
+  $('eche-ligne-mois').hidden = f !== 'annuel';
+}
+$('eche-frequence').addEventListener('change', majChampsEcheance);
+function ouvrirEcheance(e) {
+  echeanceEditee = e;
+  $('eche-titre').textContent = e ? 'Échéance' : 'Nouvelle échéance';
+  $('eche-libelle').value = e?.libelle || '';
+  $('eche-montant').value = e ? (Math.abs(e.montant) / 100).toFixed(2) : '';
+  $('eche-sens').value = e && e.montant > 0 ? '1' : '-1';
+  $('eche-frequence').value = e?.frequence || 'mensuel';
+  $('eche-jour').value = e?.jour || '';
+  $('eche-mois').value = String(e?.mois || new Date().getMonth() + 1);
+  const prochaine = e && prevision?.evenements.find((x) => x.recurrence?.echeance?.id === e.id);
+  $('eche-depuis').value = prochaine?.date || e?.depuis || lendemain(aujourdhui());
+  $('eche-fin').value = e?.fin || '';
+  $('eche-supprimer').hidden = !e;
+  // Dernier passage en banque avec ce libellé : sinon, elle ne pourra pas être cochée toute seule.
+  const vues = e ? opsHistorique().filter((o) => !o.carte && o.statut === 'BOOK' && cleRecurrence(o) === e.base).sort((a, b) => (a.date_compta || a.date).localeCompare(b.date_compta || b.date)) : [];
+  const der = vues[vues.length - 1];
+  $('eche-pointage').textContent = !e ? 'Astuce : créée depuis une opération (fiche › Projet, opération récurrente…), une échéance est reconnue toute seule quand elle passe en banque.'
+    : der ? `Dernier passage en banque : ${dateCourteJ(der.date_compta || der.date)}, ${fmtSigne(der.montant)}.`
+    : 'Jamais vue en banque sous ce libellé : elle ne sera pas cochée toute seule. Utilise « Pas cette fois » quand elle sera passée.';
+  majChampsEcheance();
+  $('dlg-echeance').showModal();
+}
+$('dlg-echeance').addEventListener('close', () => {
+  const choix = $('dlg-echeance').returnValue, e = echeanceEditee;
+  if (choix === 'supprimer' && e) {
+    if (confirm(`Retirer « ${e.libelle} » de l’échéancier ?`)) enregistrerPrevision((pr) => { pr.echeancier = pr.echeancier.filter((x) => x.id !== e.id); });
+    return;
+  }
+  if (choix !== 'ok') return;
+  const libelle = $('eche-libelle').value.trim();
+  const montant = Number($('eche-sens').value) * Math.abs(enCentimesSaisis($('eche-montant').value));
+  const frequence = $('eche-frequence').value;
+  const jour = frequence === 'hebdo' || frequence === 'quinzaine' ? Number($('eche-depuis').value.slice(8, 10)) || 1 : Math.round(Number($('eche-jour').value));
+  if (!libelle || !montant || !(jour >= 1 && jour <= 31)) { alert('Indique un libellé, un montant et un jour (1 à 31).'); $('dlg-echeance').showModal(); return; }
+  const n = { id: e?.id || crypto.randomUUID?.() || String(Date.now()), base: e?.base || cleRecurrence({ libelle, montant }), libelle, montant, jour, frequence,
+    ...(frequence === 'annuel' ? { mois: Number($('eche-mois').value) } : {}),
+    ...($('eche-fin').value ? { fin: $('eche-fin').value } : {}),
+    ...(frequence === 'hebdo' || frequence === 'quinzaine' ? { depuis: $('eche-depuis').value || lendemain(aujourdhui()) } : e?.depuis ? { depuis: e.depuis } : {}) };
+  enregistrerPrevision((pr) => { pr.echeancier = e ? pr.echeancier.map((x) => (x.id === e.id ? n : x)) : [...pr.echeancier, n]; });
+});

@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 48;
+const VERSION_APP = 49;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -333,3 +333,52 @@ function prevuProjetMois(p, m) {
   for (let x = p.debut; x <= p.fin && n < 60; x = decalerMois(x, 1)) n++;
   return Math.round(p.budget / Math.max(n, 1));
 }
+
+// ---------- échéancier ----------
+// Échéance : { id, base (clé du libellé bancaire), libelle, montant (signé), jour, frequence, mois (annuel, 1-12), fin (AAAA-MM), depuis }.
+const FENETRE_POINTAGE = { mensuel: 10, annuel: 20, hebdo: 3, quinzaine: 5 };
+// Dates prévues d'une échéance entre debut et fin (inclus).
+function datesEcheance(e, debut, fin) {
+  const dates = [];
+  const freq = e.frequence || 'mensuel';
+  if (freq === 'hebdo' || freq === 'quinzaine') {
+    const pas = freq === 'hebdo' ? 7 : 14;
+    let d = e.depuis || debut;
+    if (d < debut) d = plusJours(d, Math.floor((Date.parse(debut) - Date.parse(d)) / 86400000 / pas) * pas);
+    for (let k = 0; k < 200 && d <= fin; k++, d = plusJours(d, pas)) if (d >= debut) dates.push(d);
+  } else {
+    for (let m = decalerMois(debut.slice(0, 7), -1); m <= fin.slice(0, 7); m = decalerMois(m, 1)) {
+      if (freq === 'annuel' && Number(m.slice(5, 7)) !== Number(e.mois)) continue;
+      const d = dateDuMois(m, e.jour);
+      if (d >= debut && d <= fin) dates.push(d);
+    }
+  }
+  return dates.filter((d) => !e.fin || d.slice(0, 7) <= e.fin);
+}
+// Rapproche chaque date prévue d'une opération réelle (même libellé, à quelques jours près) :
+// une échéance passée en banque, même en avance ou en retard, n'est plus prévue.
+function pointerEcheances(echeancier, ops, auj, horizon) {
+  const prises = new Set();
+  const resultat = [];
+  const parBase = {};
+  for (const e of echeancier) (parBase[e.base] ??= []).push(e);
+  for (const e of echeancier) {
+    const fen = FENETRE_POINTAGE[e.frequence || 'mensuel'] || 10;
+    const seule = parBase[e.base].length === 1;
+    const candidates = ops.filter((o) => cleRecurrence(o) === e.base
+      && (seule || Math.abs(o.montant - e.montant) <= Math.abs(e.montant) * 0.5));
+    for (const nominale of datesEcheance(e, plusJours(auj, -fen), horizon)) {
+      let op = null, ecart = Infinity;
+      for (const o of candidates) {
+        if (prises.has(o)) continue;
+        const j = Math.abs(Date.parse(o.date_compta || o.date) - Date.parse(nominale)) / 86400000;
+        if (j <= fen && j < ecart) { op = o; ecart = j; }
+      }
+      if (op) prises.add(op);
+      resultat.push({ e, nominale, op });
+    }
+  }
+  return resultat;
+}
+// Équivalent mensuel d'une échéance (pour les totaux de l'échéancier).
+const parMoisEcheance = (e) => ({ annuel: e.montant / 12, hebdo: e.montant * 52 / 12, quinzaine: e.montant * 26 / 12 }[e.frequence] ?? e.montant);

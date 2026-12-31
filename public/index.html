@@ -311,39 +311,6 @@
     <details><summary>Voir les chiffres</summary><div id="t-atterrissage" class="table-defile"></div></details>
   </section>
 
-  <section class="graphique" id="bloc-tags">
-    <h2>Tags</h2>
-    <p class="discret-texte">Ce qu’a coûté un week-end, un anniversaire, une rentrée… sans sortir ces dépenses du budget. Total sur 12 mois, par catégorie. Touche un tag pour voir ses opérations.</p>
-    <ul id="liste-tags" class="liste-tags"></ul>
-    <details class="taguer-periode">
-      <summary>Taguer une période</summary>
-      <form id="form-tag-periode">
-        <label for="tag-periode-nom">Tag</label><input id="tag-periode-nom" required placeholder="#paris" autocapitalize="none" autocomplete="off" list="tags-connus">
-        <div class="deux">
-          <div><label for="tag-periode-du">Du</label><input id="tag-periode-du" type="date" required></div>
-          <div><label for="tag-periode-au">Au</label><input id="tag-periode-au" type="date" required></div>
-        </div>
-        <label class="case"><input type="checkbox" id="tag-periode-carte"> Seulement les paiements par carte</label>
-        <button type="submit" class="principal">Taguer les dépenses de la période</button>
-        <p class="discret-texte">Toutes les dépenses de la période reçoivent le tag ; retire-le ensuite des opérations qui n’ont rien à voir (depuis leur fiche).</p>
-      </form>
-    </details>
-  </section>
-
-  <section class="graphique" id="bloc-graph-livret" hidden>
-    <h2>Livret projets</h2>
-    <p class="discret-texte">Le solde du livret à chaque saisie.</p>
-    <div class="cadre-graph petit"><canvas id="g-livret" role="img" aria-label="Évolution du solde du livret projets"></canvas></div>
-  </section>
-
-  <section class="graphique">
-    <h2>Creux de trésorerie</h2>
-    <p class="discret-texte">Le solde le plus bas atteint chaque mois sur le compte joint (en général juste après le prélèvement des cartes). S’ils descendent de mois en mois, le budget ne tient pas sur la durée.</p>
-    <div class="legende" id="legende-creux"></div>
-    <div class="cadre-graph"><canvas id="g-creux" role="img" aria-label="Solde le plus bas de chaque mois"></canvas></div>
-    <details><summary>Voir les chiffres</summary><div id="t-creux" class="table-defile"></div></details>
-  </section>
-
   <section class="graphique">
     <h2>Dépenses par mois</h2>
     <p class="discret-texte">Le trait pointillé marque le budget mensuel (charges fixes + dépenses courantes).</p>
@@ -362,28 +329,76 @@
     <details><summary>Voir les chiffres</summary><div id="t-projets" class="table-defile"></div></details>
   </section>
 
-  <section class="graphique">
-    <h2>Catégories dans le temps</h2>
-    <p class="discret-texte">Coche jusqu’à 4 catégories : elles s’empilent, et le pointillé marque la somme de leurs budgets.</p>
-    <div id="choix-cat-graph" class="puces petites" role="group" aria-label="Catégories affichées"></div>
-    <div class="legende" id="legende-cat"></div>
-    <div class="cadre-graph"><canvas id="g-cat" role="img"></canvas></div>
-    <details><summary>Voir les chiffres</summary><div id="t-cat" class="table-defile"></div></details>
+  <h3 class="titre-section">Autres graphiques</h3>
+
+  <section class="graphique repliable">
+    <details data-repli="Catégories dans le temps">
+      <summary><h2>Catégories dans le temps</h2></summary>
+      <p class="discret-texte">Coche jusqu’à 4 catégories : elles s’empilent, et le pointillé marque la somme de leurs budgets.</p>
+      <div id="choix-cat-graph" class="puces petites" role="group" aria-label="Catégories affichées"></div>
+      <div class="legende" id="legende-cat"></div>
+      <div class="cadre-graph"><canvas id="g-cat" role="img"></canvas></div>
+      <details><summary>Voir les chiffres</summary><div id="t-cat" class="table-defile"></div></details>
+    </details>
   </section>
 
-  <section class="graphique">
-    <h2 id="titre-repartition">Budget et réalisé</h2>
-    <div class="legende" id="legende-repartition"></div>
-    <div class="cadre-graph haut-variable" id="cadre-repartition"><canvas id="g-repartition" role="img"></canvas></div>
-    <details><summary>Voir les chiffres</summary><div id="t-repartition" class="table-defile"></div></details>
+  <section class="graphique repliable">
+    <details data-repli="Budget et réalisé">
+      <summary><h2 id="titre-repartition">Budget et réalisé</h2></summary>
+      <div class="legende" id="legende-repartition"></div>
+      <div class="cadre-graph haut-variable" id="cadre-repartition"><canvas id="g-repartition" role="img"></canvas></div>
+      <details><summary>Voir les chiffres</summary><div id="t-repartition" class="table-defile"></div></details>
+    </details>
   </section>
 
-  <section class="graphique">
-    <h2>Solde du compte</h2>
-    <p class="discret-texte">Solde en fin de journée, reconstitué à partir du solde actuel et des opérations débitées.</p>
-    <div class="cadre-graph"><canvas id="g-solde" aria-label="Évolution du solde du compte" role="img"></canvas></div>
-    <details><summary>Voir les chiffres</summary><div id="t-solde" class="table-defile"></div></details>
+  <section class="graphique repliable" id="bloc-tags">
+    <details data-repli="Tags">
+      <summary><h2>Tags</h2></summary>
+      <p class="discret-texte">Ce qu’a coûté un week-end, un anniversaire, une rentrée… sans sortir ces dépenses du budget. Total sur 12 mois, par catégorie. Touche un tag pour voir ses opérations.</p>
+      <ul id="liste-tags" class="liste-tags"></ul>
+      <details class="taguer-periode">
+        <summary>Taguer une période</summary>
+        <form id="form-tag-periode">
+          <label for="tag-periode-nom">Tag</label><input id="tag-periode-nom" required placeholder="#paris" autocapitalize="none" autocomplete="off" list="tags-connus">
+          <div class="deux">
+            <div><label for="tag-periode-du">Du</label><input id="tag-periode-du" type="date" required></div>
+            <div><label for="tag-periode-au">Au</label><input id="tag-periode-au" type="date" required></div>
+          </div>
+          <label class="case"><input type="checkbox" id="tag-periode-carte"> Seulement les paiements par carte</label>
+          <button type="submit" class="principal">Taguer les dépenses de la période</button>
+          <p class="discret-texte">Toutes les dépenses de la période reçoivent le tag ; retire-le ensuite des opérations qui n’ont rien à voir (depuis leur fiche).</p>
+        </form>
+      </details>
+    </details>
   </section>
+
+  <section class="graphique repliable">
+    <details data-repli="Creux de trésorerie">
+      <summary><h2>Creux de trésorerie</h2></summary>
+      <p class="discret-texte">Le solde le plus bas atteint chaque mois sur le compte joint (en général juste après le prélèvement des cartes). S’ils descendent de mois en mois, le budget ne tient pas sur la durée.</p>
+      <div class="legende" id="legende-creux"></div>
+      <div class="cadre-graph"><canvas id="g-creux" role="img" aria-label="Solde le plus bas de chaque mois"></canvas></div>
+      <details><summary>Voir les chiffres</summary><div id="t-creux" class="table-defile"></div></details>
+    </details>
+  </section>
+
+  <section class="graphique repliable">
+    <details data-repli="Solde du compte">
+      <summary><h2>Solde du compte</h2></summary>
+      <p class="discret-texte">Solde en fin de journée, reconstitué à partir du solde actuel et des opérations débitées.</p>
+      <div class="cadre-graph"><canvas id="g-solde" aria-label="Évolution du solde du compte" role="img"></canvas></div>
+      <details><summary>Voir les chiffres</summary><div id="t-solde" class="table-defile"></div></details>
+    </details>
+  </section>
+
+  <section class="graphique repliable" id="bloc-graph-livret" hidden>
+    <details data-repli="Livret projets">
+      <summary><h2>Livret projets</h2></summary>
+      <p class="discret-texte">Le solde du livret à chaque saisie.</p>
+      <div class="cadre-graph petit"><canvas id="g-livret" role="img" aria-label="Évolution du solde du livret projets"></canvas></div>
+    </details>
+  </section>
+
 </div>
 
 <!-- ===== Réglages ===== -->
@@ -490,6 +505,15 @@
     </form>
   </section>
 
+  <section class="bloc" id="bloc-sauvegarde" hidden>
+    <h2>Sauvegarde</h2>
+    <p class="discret-texte">Tout ton travail de classement (catégories, budgets, règles, projets, livret, choix faits à la main, tags, commentaires) est sauvegardé automatiquement chaque mois. Les opérations n’y sont pas : la banque les renvoie.</p>
+    <ul id="liste-sauvegardes" class="liste"></ul>
+    <button id="btn-sauvegarde" class="secondaire">Télécharger une sauvegarde maintenant</button>
+    <label for="fichier-restauration" class="secondaire bouton-fichier">Restaurer depuis un fichier…</label>
+    <input id="fichier-restauration" type="file" accept="application/json,.json" class="masque-visuel">
+  </section>
+
   <section class="bloc">
     <h2>Ce téléphone</h2>
     <p id="moi-nom" class="discret-texte"></p>
@@ -525,23 +549,26 @@
       <input id="fiche-motif" maxlength="60" aria-label="Motif">
       <label class="case"><input type="checkbox" id="fiche-montant-seul"> <span id="fiche-montant-seul-texte">Seulement pour ce montant</span></label>
     </div>
-    <details id="fiche-technique" class="fiche-technique" hidden>
-      <summary>Détails techniques (données de la banque)</summary>
-      <pre id="fiche-brut">Chargement…</pre>
+    <details id="fiche-options" class="fiche-options">
+      <summary id="fiche-options-resume">Projet, opération récurrente…</summary>
+      <label for="fiche-projet">Projet</label>
+      <select id="fiche-projet"></select>
+      <div id="fiche-prevision" class="fiche-prevision" hidden>
+        <label for="fiche-frequence" class="masque-visuel">Rythme</label>
+        <select id="fiche-frequence">
+          <option value="mensuel">Chaque mois</option>
+          <option value="hebdo">Chaque semaine</option>
+          <option value="quinzaine">Toutes les 2 semaines</option>
+          <option value="4sem">Toutes les 4 semaines</option>
+        </select>
+        <button type="button" id="btn-fiche-recurrente" class="secondaire"></button>
+        <p id="fiche-recurrente-etat" class="discret-texte"></p>
+      </div>
+      <details id="fiche-technique" class="fiche-technique" hidden>
+        <summary>Détails techniques (données de la banque)</summary>
+        <pre id="fiche-brut">Chargement…</pre>
+      </details>
     </details>
-    <label for="fiche-projet">Projet</label>
-    <select id="fiche-projet"></select>
-    <div id="fiche-prevision" class="fiche-prevision" hidden>
-      <label for="fiche-frequence" class="masque-visuel">Rythme</label>
-      <select id="fiche-frequence">
-        <option value="mensuel">Chaque mois</option>
-        <option value="hebdo">Chaque semaine</option>
-        <option value="quinzaine">Toutes les 2 semaines</option>
-        <option value="4sem">Toutes les 4 semaines</option>
-      </select>
-      <button type="button" id="btn-fiche-recurrente" class="secondaire"></button>
-      <p id="fiche-recurrente-etat" class="discret-texte"></p>
-    </div>
     <div class="deux boutons">
       <button value="annuler" class="secondaire" formnovalidate>Annuler</button>
       <button value="ok" id="fiche-ok" class="principal">Enregistrer</button>

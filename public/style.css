@@ -553,3 +553,13 @@ body.en-selection main { padding-bottom: calc(200px + env(safe-area-inset-bottom
 }
 .tag-commentaire small { font-size: 11px; opacity: .8; }
 #dlg-masse .puces button small { color: var(--encre-2); }
+.bouton-fichier { display: flex; align-items: center; justify-content: center; cursor: pointer; }
+#liste-sauvegardes a.action { text-decoration: none; }
+.fiche-options { margin-top: 14px; border-top: 1px solid var(--filet); padding-top: 4px; }
+.fiche-options > summary { padding: 10px 0; color: var(--accent); font-weight: 600; cursor: pointer; }
+.graphique.repliable > details > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.graphique.repliable > details > summary::-webkit-details-marker { display: none; }
+.graphique.repliable > details > summary h2 { margin: 0; }
+.graphique.repliable > details > summary::after { content: '›'; font-size: 22px; color: var(--encre-2); transform: rotate(90deg); transition: transform .15s; }
+.graphique.repliable > details[open] > summary::after { transform: rotate(-90deg); }
+.graphique.repliable > details[open] > summary { margin-bottom: 8px; }

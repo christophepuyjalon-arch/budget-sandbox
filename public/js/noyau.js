@@ -82,7 +82,7 @@ function afficherApp() {
   $('installer').hidden = true;
   $('app').hidden = false;
   $('moi-nom').textContent = moi ? `Activé au nom de ${moi.nom}${moi.admin ? ' (administrateur)' : ''}. Version ${VERSION_APP}.` : '';
-  for (const id of ['bloc-banque', 'bloc-famille', 'bloc-budgets', 'bloc-comptes', 'bloc-tresorerie']) $(id).hidden = !moi?.admin;
+  for (const id of ['bloc-banque', 'bloc-famille', 'bloc-budgets', 'bloc-comptes', 'bloc-tresorerie', 'bloc-sauvegarde']) $(id).hidden = !moi?.admin;
   const cache = lire(`etat:${mois}`);
   if (cache?.categories) { donnees = cache; dessiner(); }
   charger();

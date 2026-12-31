@@ -9,6 +9,7 @@ const enCentimesSaisis = (v) => Math.round(Number(String(v).replace(',', '.')) *
 async function dessinerReglages() {
   const d = donnees || { connexions: [], comptes: [], categories: [], regles: [], projets: [] };
   preparerExport(d);
+  if (moi?.admin) dessinerSauvegardes();
 
   // Règles personnelles
   const perso = (d.regles || []).filter((r) => r.source === 'perso');
@@ -263,9 +264,10 @@ const GUIDE = [
   ['👋', 'Bienvenue dans Budget', 'Les opérations du compte joint et des deux cartes arrivent toutes seules, deux fois par jour. Il n’y a rien à saisir. Ce guide te montre où regarder.'],
   ['🏦', 'Les comptes', 'Chaque budget est présenté comme un compte. Le 1er du mois, le compte <b>Quotidien</b> (courses, shopping) est rechargé avec son budget, puis il baisse à chaque achat. S’il passe <b class="negatif">en rouge</b>, le budget du mois est dépassé. Même principe pour les charges fixes.'],
   ['🧾', 'Le relevé', 'Touche un compte pour voir son relevé, comme à la banque : chaque dépense, et le solde après chacune. Touche une opération pour la classer ou la commenter.'],
-  ['📉', 'Le pilotage', 'L’onglet <b>Pilotage</b> montre le rythme de chaque poste (le trait noir : où on devrait en être aujourd’hui) et la prévision du solde du compte joint : les cartes sont débitées vers le 4, et le <b>point bas</b> dit si le compte risque le découvert.'],
-  ['🧳', 'Les projets', 'Les grosses dépenses prévues (vacances, cadeaux de Noël, impôts…) ont leur propre budget, financé par le <b>livret projets</b> : elles ne comptent pas dans le quotidien. Sur la page Comptes, chaque projet a son solde (budget moins dépensé), et la ligne « Couverture des projets » compare au livret réel : marge, ou ce qui manque. L’onglet <b>Projets</b> montre le plan mois par mois.'],
-  ['🏷️', 'Classer une opération', 'Onglet <b>Opérations</b>, puis « À classer ». Touche une opération et choisis sa catégorie, ou le projet auquel elle appartient (une dépense du voyage en Italie, par exemple). Coche « Faire de même… » pour que l’app s’en souvienne.'],
+  ['🧳', 'Les projets', 'Les grosses dépenses prévues (vacances, cadeaux de Noël, impôts…) ont leur propre budget, financé par le <b>livret projets</b> : elles ne comptent pas dans le quotidien. Sur la page Comptes, chaque projet a son solde (budget moins dépensé). L’onglet <b>Projets</b> montre le plan mois par mois et le bilan de chaque projet.'],
+  ['🏷️', 'Classer une opération', 'Onglet <b>Opérations</b>, puis « À classer ». Touche une opération et choisis sa catégorie. Ajoute un commentaire ou un <b>#tag</b> (#paris, #noel…) pour regrouper des dépenses de plusieurs catégories. Coche « Faire de même… » pour que l’app s’en souvienne. Pour une dépense de projet : « Projet, opération récurrente… » en bas de la fiche.'],
+  ['🔎', 'Chercher', 'La recherche fouille les 12 derniers mois : un mot, un <b>montant</b> (« 45 » trouve de 45 à 45,99 €), un <b>#tag</b>. Un <b>moins</b> exclut (« #italie -airbnb »), et les filtres « Hors projets » ou une catégorie affinent. Le total s’affiche en haut.'],
+  ['☑️', 'Plusieurs à la fois', '<b>Appui long</b> sur une opération (ou « Sélectionner ») : coche-en plusieurs, ou « Tout sélectionner » après une recherche, puis range-les d’un coup dans une catégorie, un projet, ou ajoute-leur un tag.'],
   ['✅', 'C’est tout !', 'Les montants des budgets et des projets, ainsi que les réglages, sont gérés par l’administrateur. Pour revoir ce guide : le bouton <b>?</b> en haut de la page Comptes.'],
 ];
 let etapeGuide = 0;
@@ -363,4 +365,38 @@ $('form-export').addEventListener('submit', async (e) => {
   const a = Object.assign(document.createElement('a'), { href: url, download: nom });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+});
+
+// ---------- sauvegarde ----------
+const nomSauvegarde = (s) => (s.id === 'avant-restauration' ? 'Juste avant la dernière restauration' : `Sauvegarde de ${nomMois(s.id)}`);
+async function dessinerSauvegardes() {
+  try {
+    const { sauvegardes } = await api('/api/sauvegardes');
+    $('liste-sauvegardes').innerHTML = sauvegardes.map((s) => `<li><div>${echapper(nomSauvegarde(s))}<small>${dateCourte(s.date)} · ${Math.max(1, Math.round(s.taille / 1024))} Ko</small></div>
+      <span><a class="action" href="/api/sauvegarde?id=${encodeURIComponent(s.id)}" download>Télécharger</a>
+      <button class="action" data-restaurer="${echapper(s.id)}">Restaurer</button></span></li>`).join('')
+      || '<li class="vide">La première sauvegarde automatique sera faite à la prochaine synchronisation.</li>';
+  } catch (e) { $('liste-sauvegardes').innerHTML = `<li class="vide">${echapper(e.message)}</li>`; }
+}
+$('btn-sauvegarde').addEventListener('click', () => { location.href = '/api/sauvegarde'; });
+async function restaurerSauvegarde(corps, nom) {
+  if (!confirm(`Restaurer ${nom} ?\n\nCatégories, budgets, règles, projets et livret reviennent à leur état de ce moment-là. L’état actuel est gardé à part, au cas où.`)) return;
+  try {
+    const r = await api('/api/restaurer', { method: 'POST', body: JSON.stringify(corps) });
+    alert(`Restauré : ${r.categories} catégories, ${r.regles} règles, ${r.projets} projets, ${r.operations} opérations classées à la main.`);
+    await charger();
+    dessinerReglages();
+  } catch (e) { alert(e.message); }
+}
+$('liste-sauvegardes').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-restaurer]');
+  if (b) restaurerSauvegarde({ id: b.dataset.restaurer }, `la ${nomSauvegarde({ id: b.dataset.restaurer }).toLowerCase()}`);
+});
+$('fichier-restauration').addEventListener('change', async () => {
+  const f = $('fichier-restauration').files[0];
+  $('fichier-restauration').value = '';
+  if (!f) return;
+  let s;
+  try { s = JSON.parse(await f.text()); } catch { alert('Ce fichier n’est pas une sauvegarde de Budget.'); return; }
+  restaurerSauvegarde({ sauvegarde: s }, `la sauvegarde du ${s.date ? dateCourte(s.date) : '?'}`);
 });

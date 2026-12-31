@@ -83,6 +83,10 @@ const EVOLUTIONS = [
   [10, (db) => [
     db.prepare('ALTER TABLE regles ADD COLUMN tags TEXT'),
   ]],
+  // 11 : sauvegardes mensuelles du travail de classement.
+  [11, (db) => [
+    db.prepare('CREATE TABLE IF NOT EXISTS sauvegardes ( id TEXT PRIMARY KEY, date TEXT NOT NULL, contenu TEXT NOT NULL )'),
+  ]],
 ];
 
 let pret = null;

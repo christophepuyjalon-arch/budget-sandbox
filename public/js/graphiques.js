@@ -328,3 +328,15 @@ document.querySelectorAll('[data-duree]').forEach((b) => b.addEventListener('cli
   ecrire('gr-duree', grDuree);
   dessinerGraphiques();
 }));
+
+// Graphiques repliables : ouverture mémorisée sur le téléphone ; un graphique dessiné replié
+// est redimensionné à l'ouverture.
+const replisOuverts = new Set(lire('gr-ouverts') || []);
+document.querySelectorAll('[data-repli]').forEach((det) => {
+  det.open = replisOuverts.has(det.dataset.repli);
+  det.addEventListener('toggle', () => {
+    if (det.open) replisOuverts.add(det.dataset.repli); else replisOuverts.delete(det.dataset.repli);
+    ecrire('gr-ouverts', [...replisOuverts]);
+    if (det.open) det.querySelectorAll('canvas').forEach((c) => globalThis.Chart?.getChart(c)?.resize());
+  });
+});

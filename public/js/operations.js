@@ -308,6 +308,10 @@ function ouvrirFiche(o) {
   const projets = d.projets.filter((p) => !p.archive || p.id === o.projet);
   $('fiche-projet').innerHTML = `<option value="">Aucun</option>` + projets.map((p) => `<option value="${echapper(p.id)}">${echapper(p.nom)}</option>`).join('');
   $('fiche-projet').value = o.projet || '';
+  // Projet, récurrence et détail technique : repliés, sauf si l'opération est dans un projet.
+  const projetActuel = d.projets.find((p) => p.id === o.projet);
+  $('fiche-options').open = !!projetActuel;
+  $('fiche-options-resume').textContent = projetActuel ? `Projet : ${projetActuel.nom}` : 'Projet, opération récurrente…';
   $('fiche-technique').hidden = !moi?.admin;
   $('fiche-technique').open = false;
   $('fiche-brut').textContent = 'Chargement…';

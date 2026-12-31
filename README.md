@@ -2,25 +2,19 @@
 
 Budget récupère automatiquement les opérations de vos comptes bancaires (via Enable Banking) et les affiche sur vos téléphones :
 
-- **Comptes** (page d’ouverture) : chaque budget est présenté comme un compte, rechargé le 1er du mois et débité à chaque dépense : Quotidien (dépenses courantes) et ses sous-comptes, Charges fixes, Livret projets, et le compte joint réel. Toucher un compte ouvre son relevé, avec le solde après chaque opération.
-
-- **Pilotage** (anciennement Aujourd’hui) : reste à dépenser du mois, anneaux des dépenses courantes (le trait noir marque le rythme attendu à cette date), charges fixes, projets, solde disponible une fois les cartes à débit différé déduites.
-- **Opérations** : liste du mois. Toucher une opération permet de la classer ; « toujours classer ainsi » crée une règle pour les suivantes.
-- **Recherche** (en haut de l’onglet Opérations) : texte libre (libellé, commentaire, montant) et/ou catégorie, sur les 12 derniers mois, avec le total.
-- **Projets** : solde du livret projets (saisi à la main), rentrées prévues (13e mois…), plan mois par mois du livret avec le premier mois où il manquerait de l’argent, et pour chaque projet un échéancier facultatif (réservations en mai, solde en août…). Sans échéancier, le reste est réparti à parts égales sur les mois du projet.
-- **Atterrissage du mois** (en tête de Graphiques, et en conclusion de l’écran Aujourd’hui) : revenus du mois moins dépenses du mois, épargne programmée comprise, projets à part, achats carte comptés le mois de l’achat. Pré-clôture pendant le mois (avec ce qui est encore attendu), clôture ensuite ; revenus exceptionnels signalés ; graphique sur 12 mois.
-- **Tags** (`#paris`) : une opération garde sa catégorie et peut porter des tags (depuis sa fiche, ou « Taguer une période » pour un week-end entier). Totaux par tag sur 12 mois, répartis par catégorie, dans Graphiques.
-- **Graphiques** : dépenses par mois face au budget, une catégorie dans le temps, répartition du mois, évolution du solde.
-- **Réglages** : budgets mensuels, projets (budget sur une période, rattachement automatique par motif), type de chaque compte (courant, carte à débit différé, épargne).
+- **Comptes** (page d’ouverture) : chaque budget est présenté comme un compte, rechargé le 1er du mois et débité à chaque dépense : Quotidien (dépenses courantes) et ses sous-comptes, Charges fixes, Projets du mois, Livret projets, et le compte joint réel. Toucher un compte ouvre son relevé, avec le solde après chaque opération.
+- **Pilotage** : rythme de chaque poste (anneaux, le trait noir marque où on devrait en être), prévision du solde jusqu’au mois suivant avec le point bas, niveau de trésorerie et objectif de creux, curseur pour avancer semaine par semaine, atterrissage du mois.
+- **Opérations** : liste du mois et recherche sur 12 mois, avec le total.
+  - Recherche : mot (libellé, commentaire, tag), montant (« 45 » = de 45,00 à 45,99 €), exclusion avec un moins (« #italie -airbnb »).
+  - Filtres : à classer, catégorie, projet, hors projets / dans un projet, achats du mois par carte, paiements carte à débiter.
+  - Fiche d’une opération : catégorie, commentaire, tags ; « faire de même… » crée une règle (catégorie, commentaire et, sur demande, tags) appliquée aussi au passé. Projet et opération récurrente sous « Projet, opération récurrente… ».
+  - Actions en masse : appui long (ou « Sélectionner »), puis catégorie, projet, ajout ou retrait d’un tag, commentaire.
+- **Projets** : solde du livret projets (saisi à la main), rentrées prévues (13e mois…), plan mois par mois du livret, échéancier facultatif par projet, bilan budget / réel / écart des projets terminés et en cours.
+- **Graphiques** (période au choix : 1, 3, 6 ou 12 mois) : atterrissage de chaque mois, dépenses par mois face au budget, projets par mois ; repliables : catégories dans le temps (jusqu’à 4 empilées), budget et réalisé, tags, creux de trésorerie, solde du compte, livret.
+- **Réglages** : budgets mensuels, trésorerie (coussin, découvert, objectif de creux), comptes et cartes, banque, famille (invitations par QR code), règles, **export CSV** filtrable (période, sens, catégorie, projet, tag), **sauvegarde** (automatique chaque mois, téléchargeable et restaurable).
+- **Analyser avec Claude** : prépare un résumé des comptes (sans IBAN ni noms) à envoyer à l’app Claude.
 
 Le classement se fait sur le téléphone à partir de règles (une liste de départ de commerçants courants, puis les tiennes). Les dépenses rattachées à un projet ne comptent pas dans les budgets du mois. Les comptes d’épargne n’entrent pas dans le budget.
-
-- **Prévision du solde** (onglet Aujourd’hui) : solde réel du mois puis prévu jusqu’au 10 du mois suivant, avec la fin de mois et le point bas. Elle repère seule les opérations qui reviennent chaque mois (salaires, prêt, énergie…), ajoute le prélèvement des cartes à débit différé (achats déjà faits + rythme habituel) et les opérations prévues saisies à la main. Toucher une ligne « À venir » permet de l’ignorer.
-- **Analyser avec Claude** : prépare un résumé des comptes (sans IBAN ni noms) avec les questions choisies, à envoyer à l’app Claude.
-
-À venir : alertes.
-
-Chaque opération peut recevoir un commentaire, et « faire de même pour les opérations contenant… » l’applique automatiquement aux suivantes.
 
 ## Comment c’est organisé
 
@@ -32,7 +26,10 @@ src/banque.js      le dialogue avec Enable Banking (signature, comptes, opérati
 src/acces.js       qui a le droit d’ouvrir l’app (activation, invitations)
 src/schema.js      la structure de la base de données (créée automatiquement)
 src/defauts.js     catégories, règles et projets de départ
-public/            l’app (page, styles, icônes, mode hors ligne)
+src/sauvegarde.js  sauvegarde mensuelle et restauration du travail de classement
+public/            l’app : page, styles, icônes, mode hors ligne, en-têtes de sécurité (_headers)
+public/js/         le code de l’app, un fichier par onglet (outils.js : calculs sans interface)
+tests/             tests automatiques (npm test)
 wrangler.toml      la configuration Cloudflare
 ```
 
@@ -99,6 +96,8 @@ L’invitation reste valable 48 heures. Si l’app installée lui redemande un c
 - **Autorisation bancaire expirée** (tous les 90 à 180 jours, selon la banque) : l’app affiche un bandeau. Touche **Renouveler** et redonne ton accord sur le site de la banque. L’historique est conservé.
 - **Voir ce qui se passe sur le serveur** : dans le Worker `budget`, onglet **Journaux** (Logs), puis **Commencer** (Begin log stream), puis touche le bouton de synchronisation dans l’app.
 - **Modifier le code** : chaque modification sur GitHub est republiée automatiquement par Cloudflare (onglet **Déploiements** pour suivre).
+- **Sauvegarde** : Réglages, Sauvegarde. Une copie automatique par mois (les 12 dernières sont gardées) ; « Télécharger » pour en garder une chez toi, « Restaurer » pour revenir en arrière (l’état actuel est gardé à part avant).
+- **Tests automatiques** (pour un développeur) : `npm test`.
 - **Tester sur un ordinateur** (facultatif, pour un développeur) : copie `.dev.vars.example` en `.dev.vars`, remplis-le, puis `npm install` et `npm run dev`. L’app tourne alors sur `https://localhost:8787`.
 
 ## Limites connues

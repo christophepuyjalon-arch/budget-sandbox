@@ -2,6 +2,7 @@
 // Rôle : récupérer tes opérations bancaires via Enable Banking, les stocker (base D1)
 // et les servir aux téléphones de la famille.
 
+import { creerSauvegarde, sauvegardeMensuelle, listerSauvegardes, lireSauvegarde, restaurer, verifierSauvegarde } from './sauvegarde.js';
 import {
   ErreurBanque, listerBanques, demarrerAutorisation, finaliserAutorisation, supprimerSession,
   lireSolde, lireOperations, convertir,
@@ -30,7 +31,10 @@ export default {
     }
   },
   async scheduled(_evt, env, ctx) {
-    ctx.waitUntil(preparerBase(env).then(() => synchroniser(env, null)));
+    ctx.waitUntil(preparerBase(env).then(async () => {
+      await synchroniser(env, null).catch((e) => console.log('synchro', e.message));
+      await sauvegardeMensuelle(env).catch((e) => console.log('sauvegarde', e.message));
+    }));
   },
 };
 
@@ -282,6 +286,29 @@ async function router(req, env) {
   if (!moi.admin) return repondre({ erreur: 'Réservé à l’administrateur.' }, 403);
 
   if (p === '/callback') return retourBanque(req, env, url);
+  // Sauvegardes : liste, téléchargement (« maintenant » ou une mensuelle), restauration.
+  if (p === '/api/sauvegardes' && req.method === 'GET') return repondre({ sauvegardes: await listerSauvegardes(env) });
+  if (p === '/api/sauvegarde' && req.method === 'GET') {
+    const id = url.searchParams.get('id');
+    const s = id ? await lireSauvegarde(env, id) : await creerSauvegarde(env);
+    if (!s) return repondre({ erreur: 'Sauvegarde introuvable.' }, 404);
+    return new Response(JSON.stringify(s), { headers: {
+      'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
+      'content-disposition': `attachment; filename="budget-sauvegarde-${(s.date || '').slice(0, 10)}.json"`,
+      ...(session.cookie ? { 'set-cookie': session.cookie } : {}),
+    } });
+  }
+  if (p === '/api/restaurer' && req.method === 'POST') {
+    const c = await req.json();
+    const s = c.id ? await lireSauvegarde(env, c.id) : c.sauvegarde;
+    try {
+      verifierSauvegarde(s);
+      // Filet de sécurité : l'état actuel est gardé avant d'être remplacé.
+      const avant = await creerSauvegarde(env);
+      await env.DB.prepare('INSERT OR REPLACE INTO sauvegardes (id, date, contenu) VALUES (?, ?, ?)').bind('avant-restauration', avant.date, JSON.stringify(avant)).run();
+      return repondre({ ok: true, ...(await restaurer(env, s)) });
+    } catch (e) { return repondre({ erreur: e.message }, 400); }
+  }
   // Trésorerie : coussin de sécurité et découvert autorisé (en centimes).
   if (p === '/api/tresorerie' && req.method === 'PUT') {
     const c = await req.json();

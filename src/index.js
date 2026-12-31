@@ -273,7 +273,18 @@ async function router(req, env) {
         montant: Math.round(Number(r.montant)), jour: Math.round(Number(r.jour)),
         frequence: ['hebdo', 'quinzaine', '4sem'].includes(r.frequence) ? r.frequence : 'mensuel',
         depuis: /^\d{4}-\d{2}-\d{2}$/.test(r.depuis || '') ? r.depuis : null }));
-    await ecrireReglage(env, 'prevision', { ignores, ajouts, modifs, recurrentes }).run();
+    // Exceptions d'une seule échéance : clé « récurrence|date prévue », sautée ou autre montant / autre date.
+    const limite = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+    const exceptions = Object.fromEntries(Object.entries(c.exceptions || {}).slice(0, 300).map(([cle, v]) => {
+      const date = String(cle).split('|').pop();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < limite) return null;
+      const x = v?.saute ? { saute: true } : {
+        ...(Number.isFinite(Number(v?.montant)) ? { montant: Math.round(Number(v.montant)) } : {}),
+        ...(/^\d{4}-\d{2}-\d{2}$/.test(v?.date || '') ? { date: v.date } : {}),
+      };
+      return Object.keys(x).length ? [String(cle).slice(0, 100), x] : null;
+    }).filter(Boolean));
+    await ecrireReglage(env, 'prevision', { ignores, ajouts, modifs, recurrentes, exceptions }).run();
     return repondre({ ok: true });
   }
 

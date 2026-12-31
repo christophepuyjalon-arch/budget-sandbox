@@ -580,20 +580,38 @@
 
 <!-- ===== Opération récurrente ===== -->
 <dialog id="dlg-recurrente" class="fiche">
-  <form method="dialog" id="form-recurrente">
-    <p class="fiche-date">Opération qui revient chaque mois</p>
+  <form method="dialog" id="form-recurrente" novalidate>
+    <p class="fiche-date" id="rec-type">Opération qui revient</p>
     <h2 id="rec-libelle"></h2>
     <p class="discret-texte" id="rec-habitude"></p>
-    <div class="deux">
-      <div><label for="rec-montant">Montant (€)</label><input id="rec-montant" type="number" inputmode="decimal" step="0.01" min="0" required></div>
-      <div><label for="rec-jour">Jour du mois</label><input id="rec-jour" type="number" inputmode="numeric" min="1" max="31" required></div>
+    <div class="filtres" role="radiogroup" aria-label="Modifier" id="rec-portee">
+      <button type="button" data-portee="fois" class="actif" role="radio" aria-checked="true" id="rec-portee-fois">Cette fois</button>
+      <button type="button" data-portee="toutes" role="radio" aria-checked="false">À chaque fois</button>
     </div>
-    <div class="deux boutons">
-      <button value="annuler" class="secondaire" formnovalidate>Annuler</button>
-      <button value="ok" class="principal">Enregistrer</button>
+    <div id="rec-fois">
+      <div class="deux">
+        <div><label for="rec-f-montant">Montant (€)</label><input id="rec-f-montant" type="number" inputmode="decimal" step="0.01" min="0"></div>
+        <div><label for="rec-f-date">Date</label><input id="rec-f-date" type="date"></div>
+      </div>
+      <div class="deux boutons">
+        <button value="annuler" class="secondaire">Annuler</button>
+        <button value="fois-ok" class="principal">Enregistrer</button>
+      </div>
+      <button value="fois-saute" id="rec-f-saute" class="secondaire">Pas cette fois (déjà passée ou annulée)</button>
+      <button value="fois-retablir" id="rec-f-retablir" class="secondaire" hidden>Revenir à la prévision habituelle</button>
     </div>
-    <button value="retablir" id="rec-retablir" class="secondaire" formnovalidate>Revenir aux valeurs détectées</button>
-    <button value="ignorer" class="secondaire danger" formnovalidate>Ne plus prévoir cette opération</button>
+    <div id="rec-toutes" hidden>
+      <div class="deux">
+        <div><label for="rec-montant">Montant (€)</label><input id="rec-montant" type="number" inputmode="decimal" step="0.01" min="0"></div>
+        <div><label for="rec-jour">Jour du mois</label><input id="rec-jour" type="number" inputmode="numeric" min="1" max="31"></div>
+      </div>
+      <div class="deux boutons">
+        <button value="annuler" class="secondaire">Annuler</button>
+        <button value="ok" class="principal">Enregistrer</button>
+      </div>
+      <button value="retablir" id="rec-retablir" class="secondaire">Revenir aux valeurs détectées</button>
+      <button value="ignorer" class="secondaire danger">Ne plus prévoir cette opération</button>
+    </div>
   </form>
 </dialog>
 

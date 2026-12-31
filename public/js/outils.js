@@ -2,7 +2,7 @@
 'use strict';
 
 // Numéro de version affiché dans Réglages (à augmenter avec le cache du service worker).
-const VERSION_APP = 47;
+const VERSION_APP = 48;
 
 const $ = (id) => document.getElementById(id);
 const euros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
@@ -234,25 +234,61 @@ const nomRythme = (f) => RYTHMES[f || 'mensuel'][1];
 //   - rythme régulier (semaine, 2 semaines, 4 semaines) : déduit des écarts entre les opérations
 //     des 120 derniers jours (au moins 3 opérations) ;
 //   - sinon, mensuel : au moins 2 des 3 derniers mois.
+// Une opération qui tombe d'habitude en fin de mois et passe en tout début du mois suivant
+// (ou l'inverse) compte pour son mois « normal » : un salaire du 30 versé le 2 reste celui du mois d'avant.
+function habitudeDe(jours) {
+  const debut = jours.filter((j) => j <= 7).length, fin = jours.filter((j) => j >= 24).length;
+  if (!debut && !fin) return null;
+  return fin >= debut ? 'fin' : 'debut';
+}
+const habitudeDuJour = (jour) => (jour >= 24 ? 'fin' : jour <= 7 ? 'debut' : null);
+function moisNominal(iso, habitude) {
+  const j = Number(iso.slice(8, 10)), m = iso.slice(0, 7);
+  if (habitude === 'fin' && j <= 7) return decalerMois(m, -1);
+  if (habitude === 'debut' && j >= 24) return decalerMois(m, 1);
+  return m;
+}
+// Jour du mois « continu » : le 2 d'une habitude de fin de mois vaut 32 (→ fin du mois), le 30 d'une habitude de début vaut 0 (→ le 1er).
+function jourNominal(iso, habitude) {
+  const j = Number(iso.slice(8, 10));
+  if (habitude === 'fin' && j <= 7) return joursDansMois(decalerMois(iso.slice(0, 7), -1)) + j;
+  if (habitude === 'debut' && j >= 24) return j - joursDansMois(iso.slice(0, 7));
+  return j;
+}
+
 function detecterRecurrences(ops, d) {
-  const m0 = moisCourant();
+  const m0 = moisCourant(), m1 = decalerMois(m0, 1);
   const prec = [1, 2, 3].map((n) => decalerMois(m0, -n));
+  const fenetre = new Set([m0, ...prec, decalerMois(m0, -4)]);
   const courants = new Set(d.comptes.filter((c) => !c.masque && c.type !== 'epargne').map((c) => c.id));
   const depuis120 = plusJours(aujourdhui(), -120);
   const groupes = {};
   for (const o of ops) {
     if (!courants.has(o.compte) || o.carte || o.statut !== 'BOOK' || Math.abs(o.montant) < 500 || o.cat === 'differe') continue;
     const k = cleRecurrence(o);
-    const g = (groupes[k] ??= { cle: k, libelle: o.libelle, mois: {}, jours: [], ceMois: 0, recentes: [] });
+    const g = (groupes[k] ??= { cle: k, libelle: o.libelle, mois: {}, jours: [], ceMois: 0, avance: 0, avanceDate: null, recentes: [], occ: [] });
     if (o.date_compta >= depuis120) g.recentes.push(o);
-    const m = o.date_compta.slice(0, 7);
-    if (m !== m0 && !prec.includes(m)) continue;
-    if (m === m0) { g.ceMois += o.montant; continue; }
-    g.mois[m] = (g.mois[m] || 0) + o.montant;
-    g.jours.push(Number(o.date_compta.slice(8, 10)));
-    g.libelle = o.libelle;
-    g.cat = o.projet ? null : o.cat;
-    g.projet = o.projet || null;
+    if (fenetre.has(o.date_compta.slice(0, 7))) g.occ.push(o);
+  }
+  for (const g of Object.values(groupes)) {
+    const habitude = habitudeDe(g.occ.map((o) => Number(o.date_compta.slice(8, 10))));
+    g.habitude = habitude;
+    // Seul un montant habituel (à 25 % près) peut changer de mois : une facture en plus n'est pas une échéance avancée.
+    const med = mediane(g.occ.map((o) => o.montant));
+    const habituel = (o) => Math.abs(o.montant - med) <= Math.abs(med) * 0.25;
+    for (const o of [...g.occ].sort((a, b) => a.date_compta.localeCompare(b.date_compta))) {
+      const h = habituel(o) ? habitude : null;
+      const m = moisNominal(o.date_compta, h);
+      if (m === m0) { g.ceMois += o.montant; continue; }
+      if (m === m1) { g.avance += o.montant; g.avanceDate = o.date_compta; continue; }   // versée en avance
+      if (!prec.includes(m)) continue;
+      g.mois[m] = (g.mois[m] || 0) + o.montant;
+      g.jours.push(jourNominal(o.date_compta, h));
+      g.libelle = o.libelle;
+      g.cat = o.projet ? null : o.cat;
+      g.projet = o.projet || null;
+    }
+    delete g.occ;
   }
   const resultat = [];
   for (const g of Object.values(groupes)) {
@@ -280,7 +316,8 @@ function detecterRecurrences(ops, d) {
     }
     // 2. Sinon, mensuel.
     if (Object.keys(g.mois).length >= 2 && (g.mois[prec[0]] || g.mois[prec[1]])) {
-      resultat.push({ ...g, frequence: 'mensuel', montant: Math.round(mediane(Object.values(g.mois))), jour: Math.round(mediane(g.jours)) });
+      resultat.push({ ...g, frequence: 'mensuel', montant: Math.round(mediane(Object.values(g.mois))),
+        jour: Math.min(31, Math.max(1, Math.round(mediane(g.jours)))) });
     }
   }
   return resultat;

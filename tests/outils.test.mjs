@@ -126,3 +126,32 @@ test('calcul du mois : dépenses par catégorie, à classer, projets et épargne
   assert.equal(k.totalDepense, 7000, 'projet et épargne exclus');
   assert.equal(k.epargne, 500000);
 });
+
+test('récurrences : salaire de fin de mois versé en retard, ou en avance', () => {
+  const d = donneesBase();
+  const sal = (date) => ({ compte: 'c1', libelle: 'VIR SALAIRE ACME', montant: 320000, statut: 'BOOK', date, date_compta: date, cat: 'revenus' });
+  // Fin de mois, celui de novembre versé le 1er décembre : il compte pour novembre, décembre reste attendu.
+  let r = o.detecterRecurrences([sal('2026-09-29'), sal('2026-10-30'), sal('2026-12-01')], d)[0];
+  assert.equal(r.frequence, 'mensuel');
+  assert.equal(r.ceMois, 0, 'le salaire de décembre est encore attendu');
+  assert.ok(r.jour >= 29, `jour de fin de mois (${r.jour})`);
+  assert.equal(r.montant, 320000, 'un seul salaire par mois');
+  // Le 31 décembre : celui de décembre est arrivé le 30.
+  const o31 = chargerOutils('2026-12-31T12:00:00');
+  r = o31.detecterRecurrences([sal('2026-09-29'), sal('2026-10-30'), sal('2026-12-01'), sal('2026-12-30')], d)[0];
+  assert.equal(r.ceMois, 320000);
+  assert.equal(r.avance, 0);
+  // Salaire du 1er versé en avance le 30 décembre : il compte pour janvier.
+  r = o31.detecterRecurrences([sal('2026-10-01'), sal('2026-11-02'), sal('2026-12-01'), sal('2026-12-30')], d)[0];
+  assert.equal(r.ceMois, 320000);
+  assert.equal(r.avance, 320000, 'janvier déjà reçu');
+  assert.ok(r.jour <= 2, `jour de début de mois (${r.jour})`);
+  assert.equal(o31.moisNominal('2027-01-02', 'fin'), '2026-12');
+});
+
+test('récurrences : une facture en plus n’est pas une échéance avancée', () => {
+  const o31 = chargerOutils('2026-12-31T12:00:00');
+  const edf = (date, montant = -9000) => ({ compte: 'c1', libelle: 'PRLV SEPA EDF', montant, statut: 'BOOK', date, date_compta: date });
+  const r = o31.detecterRecurrences([edf('2026-10-05'), edf('2026-11-05'), edf('2026-12-04'), edf('2026-12-27', -31000)], donneesBase())[0];
+  assert.equal(r.avance, 0, 'la régularisation du 27 ne remplace pas l’échéance de janvier');
+});

@@ -102,6 +102,7 @@ function calculerPrevision() {
   const horizon = [dans6, `${m1}-10`, cible].sort().pop();
   const nb = joursDansMois(m0);
   const evenements = [];
+  const dejaRecues = [];
   const ignores = new Set(d.prevision?.ignores || []);
 
   // 1. Opérations récurrentes (salaires, prêt, énergie, école…)
@@ -113,16 +114,29 @@ function calculerPrevision() {
   const recurrences = detecterRecurrences(ops, d).filter((r) => !basesPerso.has(r.cle));
   for (const p of perso) {
     const tolerance = Math.max(100, Math.abs(p.montant) * 0.05);
-    const ceMois = ops.filter((o) => courantsIds.has(o.compte) && !o.carte && (o.date_compta || o.date).startsWith(m0)
-      && cleRecurrence(o) === p.base && Math.abs(o.montant - p.montant) <= tolerance).reduce((t, o) => t + o.montant, 0);
+    const habitude = habitudeDuJour(p.jour);
+    const pareilles = ops.filter((o) => courantsIds.has(o.compte) && !o.carte && cleRecurrence(o) === p.base && Math.abs(o.montant - p.montant) <= tolerance);
+    const ceMois = pareilles.filter((o) => moisNominal(o.date_compta || o.date, habitude) === m0).reduce((t, o) => t + o.montant, 0);
+    const enAvance = pareilles.filter((o) => moisNominal(o.date_compta || o.date, habitude) === m1);
+    const avance = enAvance.reduce((t, o) => t + o.montant, 0);
+    const avanceDate = enAvance.length ? enAvance[enAvance.length - 1].date_compta || enAvance[enAvance.length - 1].date : null;
     const frequence = p.frequence || 'mensuel';
     // Pour un rythme régulier : la dernière opération correspondante donne le point de départ.
     const derniere = ops.filter((o) => courantsIds.has(o.compte) && !o.carte && cleRecurrence(o) === p.base && Math.abs(o.montant - p.montant) <= tolerance)
       .map((o) => o.date_compta || o.date).sort().pop() || p.depuis || auj;
-    recurrences.push({ cle: `p:${p.id}`, libelle: p.libelle, montant: p.montant, jour: p.jour, ceMois, perso: p,
+    recurrences.push({ cle: `p:${p.id}`, libelle: p.libelle, montant: p.montant, jour: p.jour, ceMois, avance, avanceDate, perso: p,
       frequence, periode: RYTHMES[frequence][0], derniere,
       cat: categorieDe({ libelle: p.libelle, contrepartie: null, montant: p.montant, categorie: null }, d) });
   }
+  // Exceptions d'une seule échéance (clé : récurrence + date prévue) : sautée, autre montant, autre date.
+  const exceptions = d.prevision?.exceptions || {};
+  const pousser = (r, nominale, date = nominale, retard = false) => {
+    const x = exceptions[`${r.cle}|${nominale}`];
+    const dt = x?.date ? (x.date > auj ? x.date : lendemain(auj)) : date;
+    if (dt > horizon && !x?.saute) return;
+    evenements.push({ date: x?.saute ? date : dt, nominale, libelle: r.libelle, montant: x?.saute ? 0 : x?.montant ?? r.montant,
+      cle: r.cle, retard: retard && !x?.date, recurrence: r, cat: r.cat, exception: x || null, saute: !!x?.saute });
+  };
   for (const detecte of recurrences) {
     if (ignores.has(detecte.cle)) continue;
     const m = modifs[detecte.cle];
@@ -134,22 +148,23 @@ function calculerPrevision() {
         const date = plusJours(r.derniere, r.periode * k);
         if (date > horizon) break;
         if (date <= auj) {
-          if (plusJours(date, r.periode) > auj) evenements.push({ date: lendemain(auj), libelle: r.libelle, montant: r.montant, cle: r.cle, retard: true, recurrence: r, cat: r.cat });
+          if (plusJours(date, r.periode) > auj) pousser(r, date, lendemain(auj), true);
           continue;
         }
-        evenements.push({ date, libelle: r.libelle, montant: r.montant, cle: r.cle, recurrence: r, cat: r.cat });
+        pousser(r, date);
       }
       continue;
     }
     if (!r.ceMois) {
-      let date = dateDuMois(m0, r.jour);
-      const retard = date <= auj;
-      if (retard) date = lendemain(auj);
-      evenements.push({ date, libelle: r.libelle, montant: r.montant, cle: r.cle, retard, recurrence: r, cat: r.cat });
+      const nominale = dateDuMois(m0, r.jour);
+      pousser(r, nominale, nominale <= auj ? lendemain(auj) : nominale, nominale <= auj);
     }
+    // Déjà versée en avance (salaire de fin de mois arrivé avant) : pas recomptée le mois prochain.
+    if (r.avance) dejaRecues.push({ libelle: r.libelle, montant: r.avance, date: r.avanceDate, prevue: dateDuMois(m1, r.jour) });
     for (const m of [m1, decalerMois(m0, 2)]) {
+      if (m === m1 && r.avance) continue;
       const date = dateDuMois(m, r.jour);
-      if (date <= horizon) evenements.push({ date, libelle: r.libelle, montant: r.montant, cle: r.cle, recurrence: r, cat: r.cat });
+      if (date <= horizon) pousser(r, date);
     }
   }
 
@@ -219,7 +234,7 @@ function calculerPrevision() {
     if (j === `${m0}-${String(nb).padStart(2, '0')}`) fin = solde;
   }
   if (fin === null) fin = prevu[prevu.length - 1][1];
-  return { reel, prevu, evenements, bas, fin, horizon, cible, cartes, parJour };
+  return { reel, prevu, evenements, bas, fin, horizon, cible, cartes, parJour, dejaRecues };
 }
 
 // Le repère : le jour du mois à regarder (le 10 par défaut, réglable sur chaque téléphone).
@@ -332,15 +347,16 @@ async function dessinerPrevision() {
 // D'ici le repère, en paquets : avant le salaire, le salaire, la vague qui suit.
 function ligneEvenement(e) {
   const i = prevision.evenements.indexOf(e);
-  return `<li><button data-prevu="${i}">
+  const note = e.saute ? 'pas cette fois' : e.exception ? 'modifiée cette fois' : e.recurrence?.modifie ? 'modifiée' : e.retard ? 'habituellement plus tôt' : '';
+  return `<li class="${e.saute ? 'saute' : ''}"><button data-prevu="${i}">
       <span class="quand">${dateCourteJ(e.date)}</span>
-      <span class="quoi">${echapper(e.libelle)}${e.recurrence?.periode ? ` <small>(${nomRythme(e.recurrence.frequence)})</small>` : ''}${e.recurrence?.modifie ? ' <small>(modifiée)</small>' : ''}${e.retard ? ' <small>(habituellement plus tôt)</small>' : ''}</span>
-      <b class="${e.montant > 0 ? 'positif' : ''}">${fmtSigne(e.montant)}</b></button></li>`;
+      <span class="quoi">${echapper(e.libelle)}${e.recurrence?.periode ? ` <small>(${nomRythme(e.recurrence.frequence)})</small>` : ''}${note ? ` <small>(${note})</small>` : ''}</span>
+      <b class="${e.montant > 0 ? 'positif' : ''}">${e.saute ? fmtSigne(e.recurrence.montant) : fmtSigne(e.montant)}</b></button></li>`;
 }
 function dessinerChrono(p) {
   const auj = aujourdhui();
   const ev = p.evenements.filter((e) => e.date > auj && e.date <= p.cible);
-  const salaires = ev.filter((e) => e.montant >= 50000);
+  const salaires = ev.filter((e) => e.montant >= 50000 && !e.saute);
   const paquets = [];
   if (salaires.length) {
     const premier = salaires[0].date, dernier = salaires[salaires.length - 1].date;
@@ -361,6 +377,7 @@ function dessinerChrono(p) {
         <ul class="lignes a-venir-liste">${l.map(ligneEvenement).join('')}</ul></section>`;
     }).join('')
     + (ev.length ? '' : '<p class="vide">Rien de prévu d’ici là.</p>')
+    + p.dejaRecues.filter((x) => x.prevue <= p.cible).map((x) => `<p class="deja-recue">${`✓ ${echapper(x.libelle)} : ${fmtSigne(x.montant)} déjà ${x.montant > 0 ? 'reçus' : 'passés'} le ${dateCourteJ(x.date)}, pas recomptés le ${dateCourteJ(x.prevue)}`.replace(/\.$/, '')}.</p>`).join('')
     + `<div class="chrono-borne"><span>Le ${dateJourMois(p.cible)}</span><b class="${arrivee < 0 ? 'negatif' : ''}">${fmt(arrivee)}</b></div>`;
   const plusLoin = p.evenements.filter((e) => e.date > p.cible);
   $('a-venir-bloc').hidden = !plusLoin.length;
@@ -379,7 +396,7 @@ $('btn-jour-cible').addEventListener('click', () => {
 
 async function enregistrerPrevision(modif) {
   const pr = { ignores: [...(donnees.prevision?.ignores || [])], ajouts: [...(donnees.prevision?.ajouts || [])], modifs: { ...(donnees.prevision?.modifs || {}) },
-    recurrentes: [...(donnees.prevision?.recurrentes || [])] };
+    recurrentes: [...(donnees.prevision?.recurrentes || [])], exceptions: { ...(donnees.prevision?.exceptions || {}) } };
   modif(pr);
   try { await api('/api/prevision', { method: 'PUT', body: JSON.stringify(pr) }); await charger({ garderHistorique: true }); } catch (e) { alert(e.message); }
 }
@@ -391,28 +408,60 @@ $('section-prevision').addEventListener('click', (e) => {
   if (ev.ajout) {
     if (confirm(`Supprimer « ${ev.libelle} » des opérations prévues ?`)) enregistrerPrevision((pr) => { pr.ajouts = pr.ajouts.filter((a) => a.id !== ev.id); });
   } else if (ev.recurrence) {
-    ouvrirRecurrence(ev.recurrence);
+    ouvrirRecurrence(ev.recurrence, ev);
   }
 });
 
-let recurrenceOuverte = null;
-function ouvrirRecurrence(r) {
+let recurrenceOuverte = null, echeanceOuverte = null;
+function choisirPortee(portee) {
+  document.querySelectorAll('[data-portee]').forEach((x) => { x.classList.toggle('actif', x.dataset.portee === portee); x.setAttribute('aria-checked', String(x.dataset.portee === portee)); });
+  $('rec-fois').hidden = portee !== 'fois';
+  $('rec-toutes').hidden = portee !== 'toutes';
+}
+document.querySelectorAll('[data-portee]').forEach((b) => b.addEventListener('click', () => choisirPortee(b.dataset.portee)));
+function ouvrirRecurrence(r, ev = null) {
   recurrenceOuverte = r;
+  echeanceOuverte = ev?.nominale ? ev : null;
   $('rec-libelle').textContent = r.libelle;
   $('rec-habitude').textContent = r.periode
     ? `${r.perso ? 'Déclarée' : 'Détectée'} : ${fmtSigne(r.detecte.montant)} ${nomRythme(r.frequence)} (dernière le ${dateCourteJ(r.derniere)}).`
     : `${r.perso ? 'Déclarée' : 'Détectée'} : ${fmtSigne(r.detecte.montant)} vers le ${r.detecte.jour} du mois${r.detecte.montant > 0 ? ' (rentrée d’argent)' : ''}.`;
   $('rec-jour').closest('div').hidden = !!r.periode;
-  $('rec-jour').required = !r.periode;
   $('rec-montant').value = (Math.abs(r.montant) / 100).toFixed(2);
   $('rec-jour').value = r.jour;
   $('rec-retablir').hidden = !r.modifie;
+  const e = echeanceOuverte;
+  $('rec-portee').hidden = !e;
+  if (e) {
+    $('rec-type').textContent = `Échéance du ${dateLongue(e.nominale)}`;
+    $('rec-portee-fois').textContent = `Le ${dateCourteJ(e.nominale)} seulement`;
+    $('rec-f-montant').value = (Math.abs(e.saute ? r.montant : e.montant) / 100).toFixed(2);
+    $('rec-f-date').value = e.date;
+    $('rec-f-date').min = lendemain(aujourdhui());
+    $('rec-f-saute').hidden = e.saute;
+    $('rec-f-retablir').hidden = !e.exception;
+  } else {
+    $('rec-type').textContent = 'Opération qui revient';
+  }
+  choisirPortee(e ? 'fois' : 'toutes');
   $('dlg-recurrente').showModal();
 }
 $('dlg-recurrente').addEventListener('close', () => {
-  const r = recurrenceOuverte;
+  const r = recurrenceOuverte, e = echeanceOuverte;
   const choix = $('dlg-recurrente').returnValue;
   if (!r || choix === 'annuler' || !choix) return;
+  const signe = r.detecte.montant > 0 ? 1 : -1;
+  if (choix.startsWith('fois-') && e) {
+    const cle = `${r.cle}|${e.nominale}`;
+    if (choix === 'fois-saute') return enregistrerPrevision((pr) => { pr.exceptions[cle] = { saute: true }; });
+    if (choix === 'fois-retablir') return enregistrerPrevision((pr) => { delete pr.exceptions[cle]; });
+    const montant = signe * Math.abs(enCentimesSaisis($('rec-f-montant').value));
+    const date = $('rec-f-date').value;
+    const x = {};
+    if (montant && montant !== r.montant) x.montant = montant;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date) && date !== e.nominale) x.date = date;
+    return enregistrerPrevision((pr) => { if (Object.keys(x).length) pr.exceptions[cle] = x; else delete pr.exceptions[cle]; });
+  }
   if (choix === 'ignorer') {
     if (confirm(`Ne plus prévoir « ${r.libelle} » ?`)) {
       enregistrerPrevision((pr) => {
@@ -423,8 +472,8 @@ $('dlg-recurrente').addEventListener('close', () => {
   } else if (choix === 'retablir') {
     enregistrerPrevision((pr) => { delete pr.modifs[r.cle]; });
   } else {
-    const signe = r.detecte.montant > 0 ? 1 : -1;
     const montant = signe * Math.abs(enCentimesSaisis($('rec-montant').value));
+    if (!montant) { alert('Indique un montant.'); return; }
     const jour = Math.min(31, Math.max(1, Math.round(Number($('rec-jour').value) || r.jour)));
     enregistrerPrevision((pr) => { pr.modifs[r.cle] = { montant, jour }; });
   }
@@ -801,7 +850,7 @@ $('operations').addEventListener('click', (e) => {
   const b = e.target.closest('[data-a-venir]');
   if (!b) return;
   const ev = aVenirAffiches[b.dataset.aVenir];
-  if (ev?.recurrence) ouvrirRecurrence(ev.recurrence);
+  if (ev?.recurrence) ouvrirRecurrence(ev.recurrence, ev);
 });
 
 // ---------- niveau de trésorerie ----------

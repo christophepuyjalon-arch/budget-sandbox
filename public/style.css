@@ -589,3 +589,6 @@ body.en-selection main { padding-bottom: calc(200px + env(safe-area-inset-bottom
 .chrono-paquet h4 { display: flex; justify-content: space-between; margin: 10px 0 2px; font-size: 15px; font-weight: 600; }
 .chrono-paquet h4 b { font-variant-numeric: tabular-nums; }
 #chrono + #btn-ajout-prevu { margin-top: 12px; }
+.a-venir-liste li.saute .quoi, .a-venir-liste li.saute b { text-decoration: line-through; color: var(--encre-2); }
+.deja-recue { margin: 8px 0 4px; padding: 8px 12px; border-radius: 10px; background: var(--surface); color: var(--encre-2); font-size: 14px; }
+#rec-portee { margin: 10px 0 4px; }

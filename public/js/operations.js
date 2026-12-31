@@ -429,7 +429,7 @@ function opsHistorique() {
 function rafraichirVuesHistorique() {
   if (rechercheActive()) rechercher();
   if (!$('page-graphiques').hidden) dessinerGraphiques();
-  if (donnees?.mois === moisCourant()) dessinerPrevision();
+  dessinerPrevision();
 }
 
 // --- Recherche ---

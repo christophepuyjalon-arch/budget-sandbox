@@ -3,7 +3,7 @@
 Budget récupère automatiquement les opérations de vos comptes bancaires (via Enable Banking) et les affiche sur vos téléphones :
 
 - **Comptes** (page d’ouverture) : chaque budget est présenté comme un compte, rechargé le 1er du mois et débité à chaque dépense : Quotidien (dépenses courantes) et ses sous-comptes, Charges fixes, Projets du mois, Livret projets, et le compte joint réel. Toucher un compte ouvre son relevé, avec le solde après chaque opération.
-- **Pilotage** : rythme de chaque poste (anneaux, le trait noir marque où on devrait en être), prévision du solde jusqu’au mois suivant avec le point bas, niveau de trésorerie et objectif de creux, curseur pour avancer semaine par semaine, atterrissage du mois.
+- **Pilotage** : « comment je serai au 10 ? ». Solde prévu au repère (le 10 qui vient, réglable sur chaque téléphone), creux d’ici là face à l’objectif et au découvert autorisé, marge (ce qu’on peut encore dépenser en plus du rythme habituel), règle des cartes à débit différé (avant ou après l’arrêté), puis la chronologie en paquets : avant le salaire, le salaire, la vague qui suit (prêt, factures, cartes). Chaque ligne se corrige ou s’ignore ; on peut ajouter une opération prévue.
 - **Opérations** : liste du mois et recherche sur 12 mois, avec le total.
   - Recherche : mot (libellé, commentaire, tag), montant (« 45 » = de 45,00 à 45,99 €), exclusion avec un moins (« #italie -airbnb »).
   - Filtres : à classer, catégorie, projet, hors projets / dans un projet, achats du mois par carte, paiements carte à débiter.

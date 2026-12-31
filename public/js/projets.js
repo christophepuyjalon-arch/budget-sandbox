@@ -160,7 +160,6 @@ const texteAgeLivret = () => {
   if (n == null) return 'jamais saisi';
   return n === 0 ? 'saisi aujourd’hui' : n === 1 ? 'saisi hier' : `saisi il y a ${n} jours`;
 };
-$('resume-livret').addEventListener('click', () => afficherPage('projets'));
 
 // Rentrées prévues
 async function enregistrerRentrees(modif) {

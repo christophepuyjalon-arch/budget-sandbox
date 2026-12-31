@@ -1,121 +1,6 @@
 // Budget — onglet Pilotage : prévision, trésorerie, atterrissage
 'use strict';
 
-// ---------- Aujourd'hui ----------
-function dessinerAccueil(d, k) {
-  // Le grand chiffre = ce qui reste pour le quotidien (les enveloppes), le seul poste
-  // sur lequel on agit au jour le jour. Les charges fixes et le total passent en dessous.
-  const reste = k.totalBudget - k.totalDepense;
-  const fixes = k.cats.filter((c) => c.type === 'fixe');
-  const fixesBudget = fixes.reduce((t, c) => t + c.budget, 0);
-  const fixesPasses = fixes.reduce((t, c) => t + Math.max(c.depense, 0), 0);
-  const fixesAVenir = fixes.reduce((t, c) => t + Math.max(c.budget - c.depense, 0), 0);
-  const fixesDepasses = fixes.reduce((t, c) => t + Math.max(c.depense - c.budget, 0), 0);
-  // Le quotidien ne dépend que des enveloppes (dépenses courantes), moins les opérations pas encore
-  // classées. Un dépassement de charge fixe est affiché sur la ligne des charges fixes, pas ici.
-  const libre = k.cats.filter((c) => c.type === 'enveloppe').reduce((t, c) => t + c.budget - c.depense, 0)
-    - Math.max(k.depenseAClasser || 0, 0);
-  const noms = k.cats.filter((c) => c.type === 'enveloppe').map((c) => c.nom.toLowerCase());
-  const liste = noms.length > 1 ? `${noms.slice(0, -1).join(', ')}, ${noms[noms.length - 1]}` : noms[0] || '';
-  const depasse = libre < 0;
-  const quand = k.titre ? ` prévu le ${k.titre.replace(/^Reste prévu le /, '')}` : '';
-  $('reste-titre').textContent = depasse ? `Quotidien${quand} : dépassé de` : k.passe ? 'Quotidien : reste du mois' : `Reste pour le quotidien${quand}`;
-  $('reste').textContent = fmt(Math.abs(libre));
-  $('reste').classList.toggle('negatif', depasse);
-  const aClasser = Math.max(k.depenseAClasser || 0, 0);
-  $('reste-detail').textContent = [liste, aClasser ? `dont ${fmt(aClasser)} à classer` : ''].filter(Boolean).join(' · ');
-  const lignes = [];
-  if (depasse && k.enCours && !k.titre) lignes.push('Chaque dépense d’ici la fin du mois creuse le dépassement.');
-  if (fixesBudget) lignes.push(`Charges fixes : ${fmt(fixesPasses)} passées sur ${fmt(fixesBudget)}${fixesAVenir ? ` · ${fmt(fixesAVenir)} encore à venir` : ''}`
-    + `${fixesDepasses ? ` · dépassées de ${fmt(fixesDepasses)} (${fixes.filter((c) => c.depense > c.budget).map((c) => c.nom).join(', ')})` : fixesAVenir ? '' : ' ✓'}`);
-  lignes.push(`Budget du mois : ${fmt(k.totalDepense)} dépensés sur ${fmt(k.totalBudget)}${k.enCours && !k.titre ? ` · jour ${k.jour}/${k.nbJours}` : ''}${k.titre ? ' · projection au rythme habituel' : ''}`);
-  $('par-jour').innerHTML = lignes.map((l) => `<span>${echapper(l)}</span>`).join('');
-  $('par-jour').classList.remove('negatif');
-
-  $('lien-a-classer').hidden = !k.aClasser;
-  $('lien-a-classer').textContent = `${k.aClasser} opération${k.aClasser > 1 ? 's' : ''} à classer ›`;
-
-  // Anneaux des enveloppes : rempli = dépensé, repère = rythme attendu à cette date.
-  const env = k.cats.filter((c) => c.type === 'enveloppe');
-  $('anneaux').innerHTML = env.map((c) => {
-    const attendu = Math.round(c.budget * k.fraction);
-    const ecart = attendu - c.depense;
-    const etat = c.depense > c.budget ? 'depasse' : c.depense > attendu ? 'avance' : 'ok';
-    // Un seul message, le plus utile au moment d'acheter : ce qui reste, et par jour.
-    const resteC = c.budget - c.depense;
-    const message = c.budget === 0 ? 'Sans budget'
-      : etat === 'depasse' ? `Dépassé de ${fmt(-resteC)}`
-      : k.enCours && !k.titre && k.joursRestants > 1 ? `Reste ${fmt(resteC)} · ${fmt(resteC / k.joursRestants)}/jour`
-      : `Reste ${fmt(resteC)}`;
-    return `<button class="anneau ${etat}" data-cat="${echapper(c.id)}">
-      ${svgAnneau(c.budget ? c.depense / c.budget : 0, k.enCours ? k.fraction : null)}
-      <span class="anneau-pct">${c.budget ? Math.round((c.depense / c.budget) * 100) : 0} %</span>
-      <span class="anneau-nom">${echapper(c.nom)}</span>
-      <span class="anneau-montant">${fmt(c.depense)} / ${fmt(c.budget)}</span>
-      <span class="anneau-etat">${message}</span></button>`;
-  }).join('') || '<p class="vide">Aucune enveloppe : ajoute-en dans Réglages.</p>';
-
-  $('fixes').innerHTML = k.cats.filter((c) => c.type === 'fixe').map((c) => barre(c.nom, c.depense, c.budget,
-    c.depense >= c.budget * 0.98 ? 'Passé ✓' : `Reste ${fmt(c.budget - c.depense)}`, c.id)).join('');
-
-  // Projets en cours et à venir (non archivés), face au solde du livret projets.
-  const projets = d.projets.filter((p) => !p.archive && p.fin >= decalerMois(d.mois, -1));
-  $('section-projets').hidden = !projets.length && !d.livret;
-  const plan = planProjets(d);
-  // Une seule ligne sur l'accueil : le détail est dans l'onglet Projets. Rouge si le plan coince.
-  $('resume-livret').classList.toggle('alerte-projets', !!plan.premierNegatif);
-  $('resume-livret').innerHTML = `<span>Livret projets${d.livret?.solde != null ? ` : <b>${fmt(d.livret.solde)}</b>` : ''}</span>
-    <span>${resumePlan(plan)} ›</span>`;
-
-  const suivi = k.cats.filter((c) => c.type === 'suivi' && c.depense);
-  if (k.depenseAClasser > 0) suivi.unshift({ id: '__aclasser', nom: 'À classer (compté dans le reste)', depense: k.depenseAClasser });
-  if (k.cartesSansDetail) suivi.unshift({ id: 'differe', nom: 'Cartes, détail non transmis par la banque', depense: k.cartesSansDetail });
-  if (k.revenus) suivi.push({ id: 'revenus', nom: 'Revenus du mois', depense: -k.revenus, revenu: true });
-  $('section-suivi').hidden = !suivi.length;
-  $('suivi').innerHTML = suivi.map((c) => `<li><button data-cat="${echapper(c.id)}"><span>${echapper(c.nom)}</span>
-    <b class="${c.revenu ? 'positif' : ''}">${fmt(Math.abs(c.depense))}</b></button></li>`).join('');
-
-  // Comptes
-  const visibles = d.comptes.filter((c) => !c.masque);
-  $('dispo').textContent = visibles.length ? fmt(k.courant - k.encours) : '–';
-  $('dispo-detail').textContent = !visibles.length ? '' : k.encours
-    ? `solde ${fmt(k.courant)} − cartes à débiter ${fmt(k.encours)}`
-    : 'sur les comptes courants';
-  const ordre = { courant: 0, carte: 0, epargne: 2 };
-  const lignesCartes = Object.entries(k.encoursParCarte).filter(([, v]) => v).map(([carte, v]) =>
-    `<li class="cliquable" data-carte-ops="${echapper(carte)}"><span class="nom">${echapper(nomCarte(d, carte))}<small>paiements à débiter (débit différé) ›</small></span>
-      <span class="montant">−${fmt(v)}</span></li>`);
-  $('comptes').innerHTML = visibles.length
-    ? [...visibles].sort((a, b) => ordre[a.type] - ordre[b.type]).map((c) => {
-      const detail = c.type === 'epargne' ? 'épargne' : c.banque;
-      return `<li><span class="nom">${echapper(c.nom)}<small>${echapper(detail)}${c.iban ? ` · ${echapper(c.iban)}` : ''}</small></span>
-        <span class="montant ${c.solde < 0 ? 'negatif' : ''}">${c.solde == null ? '–' : fmt(c.solde)}</span></li>`;
-    }).concat(lignesCartes).join('')
-    : `<li class="vide">${moi?.admin ? 'Aucun compte : connecte ta banque dans Réglages.' : 'Aucun compte connecté pour l’instant.'}</li>`;
-}
-
-function svgAnneau(part, repere) {
-  const r = 30, c = 2 * Math.PI * r;
-  const p = Math.min(Math.max(part, 0), 1);
-  // Au-delà de 100 % : un second tour, plus foncé, se superpose au premier (jusqu'à 200 %),
-  // avec une « tête » cerclée pour qu'on voie où il s'arrête. Au-delà de 200 %, un 3e tour.
-  const tours = [];
-  for (let t = 1; t < 3 && part > t; t++) {
-    const q = Math.min(part - t, 1);
-    const a = q * 2 * Math.PI - Math.PI / 2;
-    tours.push(`<circle class="tour tour${t + 1}" cx="36" cy="36" r="${r}" stroke-dasharray="${(q * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 36 36)"/>
-      <circle class="tete" cx="${(36 + r * Math.cos(a)).toFixed(1)}" cy="${(36 + r * Math.sin(a)).toFixed(1)}" r="4.5"/>`);
-  }
-  let marque = '';
-  if (repere != null) {
-    const a = repere * 2 * Math.PI - Math.PI / 2;
-    const [x1, y1, x2, y2] = [36 + 24 * Math.cos(a), 36 + 24 * Math.sin(a), 36 + 36 * Math.cos(a), 36 + 36 * Math.sin(a)];
-    marque = `<line class="repere" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
-  }
-  return `<svg viewBox="0 0 72 72" aria-hidden="true"><circle class="piste" cx="36" cy="36" r="${r}"/>
-    <circle class="rempli ${tours.length ? 'sous-tour' : ''}" cx="36" cy="36" r="${r}" stroke-dasharray="${(p * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 36 36)"/>${tours.join('')}${marque}</svg>`;
-}
-
 function barre(nom, depense, budget, detail, cat) {
   const part = budget ? Math.min(Math.max(depense / budget, 0), 1) : 0;
   const etat = depense > budget ? 'depasse' : '';
@@ -127,17 +12,8 @@ function barre(nom, depense, budget, detail, cat) {
 const moisCourt = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
 const periode = (p) => (p.debut === p.fin ? moisCourt(p.debut) : `${moisCourt(p.debut)} → ${moisCourt(p.fin)}`);
 
-// Toucher une enveloppe ou une ligne : voir ses opérations.
+// Catégorie filtrée dans Opérations (posée depuis Comptes ou un graphique).
 let filtreCat = null;
-$('page-accueil').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-cat]');
-  if (!b) return;
-  if (b.dataset.cat === '__aclasser') { filtre = 'aclasser'; afficherPage('operations'); return; }
-  filtreCat = b.dataset.cat;
-  filtre = 'categorie';
-  afficherPage('operations');
-});
-$('lien-a-classer').addEventListener('click', () => { filtre = 'aclasser'; afficherPage('operations'); });
 
 function dessinerAlertes(d) {
   const alertes = [];
@@ -220,9 +96,10 @@ function calculerPrevision() {
   const ops = opsHistorique();
   const auj = aujourdhui();
   const m0 = moisCourant(), m1 = decalerMois(m0, 1);
-  // Jusqu'au 10 du mois suivant, et au moins 6 semaines (pour avancer semaine par semaine).
-  const dans6 = (() => { const j = new Date(`${auj}T12:00:00`); j.setDate(j.getDate() + 42); return isoLocal(j); })();
-  const horizon = dans6 > `${m1}-10` ? dans6 : `${m1}-10`;
+  // Jusqu'au repère (le 10 qui vient), et au moins 6 semaines.
+  const cible = dateCible();
+  const dans6 = plusJours(auj, 42);
+  const horizon = [dans6, `${m1}-10`, cible].sort().pop();
   const nb = joursDansMois(m0);
   const evenements = [];
   const ignores = new Set(d.prevision?.ignores || []);
@@ -305,6 +182,7 @@ function calculerPrevision() {
   const nbJoursEntre = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86400000));
   let datePrel = dateDuMois(m0, jourCarte) > auj ? dateDuMois(m0, jourCarte) : dateDuMois(m1, jourCarte);
   let arretePrecedent = null;
+  const cartes = [];
   for (let k = 0; k < 3 && datePrel <= horizon; k++) {
     const arrete = arreteAvant(datePrel);
     const achats = aDebiter.filter((o) => o.date <= arrete && (!arretePrecedent || o.date > arretePrecedent));
@@ -318,6 +196,7 @@ function calculerPrevision() {
         libelle: `Prélèvement des cartes (achats jusqu’au ${fin}${estime ? `, dont ${fmt(-estime)} estimés` : ''})`,
       });
     }
+    cartes.push({ datePrel, arrete, deja, estime });
     arretePrecedent = arrete;
     const suivant = decalerMois(datePrel.slice(0, 7), 1);
     datePrel = dateDuMois(suivant, jourCarte);
@@ -328,7 +207,8 @@ function calculerPrevision() {
 
   evenements.sort((a, b) => a.date.localeCompare(b.date));
   // Courbe : réel du 1er à aujourd'hui, puis prévu jusqu'à l'horizon.
-  const reel = soldesPasses(`${m0}-01`);
+  const debutCourbe = [`${m0}-01`, plusJours(auj, -21)].sort()[0];
+  const reel = soldesPasses(debutCourbe);
   let solde = reel.length ? reel[reel.length - 1][1] : 0;
   const prevu = [[auj, solde]];
   let bas = { solde, date: auj }, fin = null;
@@ -339,7 +219,49 @@ function calculerPrevision() {
     if (j === `${m0}-${String(nb).padStart(2, '0')}`) fin = solde;
   }
   if (fin === null) fin = prevu[prevu.length - 1][1];
-  return { reel, prevu, evenements, bas, fin, horizon };
+  return { reel, prevu, evenements, bas, fin, horizon, cible, cartes, parJour };
+}
+
+// Le repère : le jour du mois à regarder (le 10 par défaut, réglable sur chaque téléphone).
+// C'est le prochain : le 20 décembre, on regarde le 10 janvier.
+const jourCible = () => Math.min(28, Math.max(1, Math.round(Number(lire('jour-cible')) || 10)));
+function dateCible() {
+  const auj = aujourdhui();
+  const c = dateDuMois(moisCourant(), jourCible());
+  return c > auj ? c : dateDuMois(decalerMois(moisCourant(), 1), jourCible());
+}
+
+// La photo : solde au repère, creux d'ici là, marge face à l'objectif (et au découvert).
+function capPilotage(p) {
+  const auj = aujourdhui();
+  const fenetre = p.prevu.filter(([j]) => j <= p.cible);
+  const soldeCible = fenetre[fenetre.length - 1][1];
+  const [dateBas, bas] = fenetre.reduce((a, b) => (b[1] < a[1] ? b : a));
+  const { decouvert, objectif } = seuils();
+  const plancher = decouvert != null ? -decouvert : null;
+  const reference = objectif ?? plancher ?? 0;
+  const nomReference = objectif != null ? 'ton objectif' : plancher != null ? 'le découvert autorisé' : 'zéro';
+  const marge = bas - reference;
+  const niveau = plancher != null && bas < plancher ? 'rouge' : marge < 0 ? 'orange' : 'vert';
+  const passage = marge < 0 ? fenetre.find(([, v]) => v < reference)[0] : null;
+  // Cartes : un achat avant l'arrêté tombe au prochain prélèvement ; après, au suivant.
+  const prochaine = p.cartes.find((c) => c.datePrel > auj);
+  const suivante = prochaine && p.cartes[p.cartes.indexOf(prochaine) + 1];
+  let cartes = null, cartesComptent = true;
+  if (prochaine && prochaine.datePrel <= p.cible) {
+    if (prochaine.arrete >= auj) {
+      cartes = `Les achats carte jusqu’au ${dateJourMois(prochaine.arrete)} seront prélevés le ${dateJourMois(prochaine.datePrel)} : ils pèsent sur ce creux.`
+        + (suivante ? ` Ensuite, ils tomberont le ${dateJourMois(suivante.datePrel)}.` : '');
+    } else {
+      cartesComptent = false;
+      cartes = `L’arrêté des cartes est passé : les achats carte faits maintenant seront prélevés `
+        + `${suivante ? `le ${dateJourMois(suivante.datePrel)}` : 'plus tard'}, après le ${dateJourMois(p.cible)}.`;
+    }
+  } else if (prochaine) {
+    cartesComptent = false;
+    cartes = `Les achats carte faits maintenant seront prélevés le ${dateJourMois(prochaine.datePrel)}, après le ${dateJourMois(p.cible)}.`;
+  }
+  return { auj, soldeCible, bas, dateBas, decouvert, objectif, plancher, reference, nomReference, marge, niveau, passage, cartes, cartesComptent };
 }
 
 async function dessinerPrevision() {
@@ -348,40 +270,112 @@ async function dessinerPrevision() {
   if (typeof Chart === 'undefined') { setTimeout(dessinerPrevision, 200); return; }
   prevision = calculerPrevision();
   const p = prevision;
-  $('prev-fin').textContent = fmt(p.fin);
-  $('prev-fin').classList.toggle('negatif', p.fin < 0);
-  $('prev-bas').textContent = fmt(p.bas.solde);
-  $('prev-bas').classList.toggle('negatif', p.bas.solde < 0);
-  $('prev-bas-date').textContent = `le ${new Date(`${p.bas.date}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}`;
-  majTresorerie(p);
-  const labels = [...p.reel.map(([j]) => j), ...p.prevu.slice(1).map(([j]) => j)];
+  const c = capPilotage(p);
+  $('cap').className = `cap niveau-${c.niveau}`;
+  $('cap-titre').textContent = `Le ${dateLongue(p.cible)}, tu seras à`;
+  $('cap-solde').textContent = fmt(c.soldeCible);
+  $('cap-solde').classList.toggle('negatif', c.soldeCible < 0);
+  const reperes = [c.objectif != null ? `objectif ${fmt(c.objectif)}` : '', c.plancher != null ? `découvert ${fmt(c.plancher)}` : ''].filter(Boolean);
+  const distance = c.plancher == null ? ''
+    : c.bas < c.plancher ? ` · <b class="negatif">${fmt(c.plancher - c.bas)} au-delà du découvert autorisé</b>`
+    : ` · à ${fmt(c.bas - c.plancher)} du découvert`;
+  $('cap-creux').innerHTML = `Creux : <b class="${c.bas < 0 ? 'negatif' : ''}">${fmt(c.bas)}</b> ${c.dateBas === c.auj ? 'aujourd’hui' : `le ${dateJourMois(c.dateBas)}`}`
+    + `${distance}${reperes.length ? `<br><small>${reperes.join(' · ')}</small>` : ''}`;
+  const jusque = `d’ici le ${dateJourMois(p.cible)}`;
+  $('cap-marge').innerHTML = c.marge >= 0
+    ? (c.cartesComptent
+      ? `Tu peux encore dépenser <b>${fmt(c.marge)}</b> ${jusque}, en plus du rythme habituel, sans passer sous ${c.nomReference}.`
+      : `Marge : <b>${fmt(c.marge)}</b> au-dessus de ${c.nomReference} ${jusque}.`)
+    : `Il manque <b>${fmt(-c.marge)}</b> pour rester au-dessus de ${c.nomReference} : à trouver avant le ${dateJourMois(c.passage)} `
+      + `(virement du livret, ou dépenses reportées).`;
+  $('cap-cartes').hidden = !c.cartes;
+  $('cap-cartes').textContent = c.cartes || '';
+  $('btn-jour-cible').textContent = `Repère : le ${jourCible()} du mois · changer`;
+
+  // Courbe : réel des 3 dernières semaines, puis prévu jusqu'à une semaine après le repère.
+  const finCourbe = [plusJours(p.cible, 7), p.horizon].sort()[0];
+  const prevu = p.prevu.filter(([j]) => j <= finCourbe);
+  const labels = [...p.reel.map(([j]) => j), ...prevu.slice(1).map(([j]) => j)];
   const nReel = p.reel.length;
   const s1 = couleur('--serie-1');
   const o = optionsCommunes();
-  o.scales.x.ticks.callback = function (v) { const j = this.getLabelForValue(v); return j.endsWith('-01') || j.endsWith('-15') ? `${Number(j.slice(8))} ${moisCourtNom(j.slice(0, 7))}` : null; };
+  o.scales.x.ticks.callback = function (v) { const j = this.getLabelForValue(v); return j.endsWith('-01') || j.endsWith('-10') || j.endsWith('-20') ? `${Number(j.slice(8))} ${moisCourtNom(j.slice(0, 7))}` : null; };
   o.scales.x.ticks.autoSkip = false;
-  o.scales.y.grid.color = (c) => (c.tick.value === 0 ? couleur('--encre-2') : couleur('--filet'));
+  o.scales.y.grid.color = (g) => (g.tick.value === 0 ? couleur('--encre-2') : couleur('--filet'));
   o.plugins.tooltip.callbacks.title = (items) => new Date(`${items[0].label}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' });
-  o.plugins.tooltip.filter = (item) => item.raw !== null && !(item.datasetIndex === 1 && item.dataIndex === nReel - 1);
+  o.plugins.tooltip.filter = (item) => item.raw !== null && item.datasetIndex < 2 && !(item.datasetIndex === 1 && item.dataIndex === nReel - 1);
+  const plat = (v) => labels.map(() => v / 100);
   graphique('g-prevision', {
     type: 'line',
     data: {
       labels,
       datasets: [
         { label: 'Solde réel', data: labels.map((_, i) => (i < nReel ? p.reel[i][1] / 100 : null)), borderColor: s1, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0 },
-        { label: 'Prévu', data: labels.map((_, i) => (i >= nReel - 1 ? p.prevu[i - nReel + 1][1] / 100 : null)), borderColor: s1, borderDash: [5, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0 },
+        { label: 'Prévu', data: labels.map((_, i) => (i >= nReel - 1 ? prevu[i - nReel + 1][1] / 100 : null)), borderColor: s1, borderDash: [5, 4], borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0 },
+        ...(c.objectif != null ? [{ label: 'Objectif', data: plat(c.objectif), borderColor: couleur('--positif'), borderWidth: 1.5, pointRadius: 0, pointHitRadius: 0 }] : []),
+        ...(c.plancher != null ? [{ label: 'Découvert', data: plat(c.plancher), borderColor: couleur('--alerte'), borderWidth: 1.5, borderDash: [2, 3], pointRadius: 0, pointHitRadius: 0 }] : []),
       ],
     },
     options: o,
   });
-  majCurseur();
+  marquerDate(p.cible);
+  $('legende-prevision').innerHTML = '<span><i class="ligne-pleine"></i>Solde réel</span><span><i class="ligne-tirets"></i>Prévu</span>'
+    + `${c.objectif != null ? '<span><i class="trait-objectif"></i>Objectif</span>' : ''}${c.plancher != null ? '<span><i class="trait-decouvert"></i>Découvert</span>' : ''}`
+    + `<span><i class="trait-repere"></i>Le ${jourCible()}</span>`;
+
+  dessinerChrono(p);
+  majCreuxMoisDernier();
+  majConseil();
   majLigneAtterrissage();
-  $('a-venir-titre').textContent = `À venir d’ici le ${Number(p.horizon.slice(8))} ${nomMois(p.horizon.slice(0, 7)).split(' ')[0]} (${p.evenements.length})`;
-  $('a-venir').innerHTML = p.evenements.map((e, i) => `<li><button data-prevu="${i}">
-      <span class="quand">${new Date(`${e.date}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>
-      <span class="quoi">${echapper(e.libelle)}${e.recurrence?.periode ? ` <small>(${nomRythme(e.recurrence.frequence)})</small>` : ''}${e.recurrence?.modifie ? ' <small>(modifiée)</small>' : ''}${e.retard ? ' <small>(habituellement plus tôt)</small>' : ''}</span>
-      <b class="${e.montant > 0 ? 'positif' : ''}">${fmtSigne(e.montant)}</b></button></li>`).join('') || '<li class="vide">Rien de prévu.</li>';
 }
+
+// D'ici le repère, en paquets : avant le salaire, le salaire, la vague qui suit.
+function ligneEvenement(e) {
+  const i = prevision.evenements.indexOf(e);
+  return `<li><button data-prevu="${i}">
+      <span class="quand">${dateCourteJ(e.date)}</span>
+      <span class="quoi">${echapper(e.libelle)}${e.recurrence?.periode ? ` <small>(${nomRythme(e.recurrence.frequence)})</small>` : ''}${e.recurrence?.modifie ? ' <small>(modifiée)</small>' : ''}${e.retard ? ' <small>(habituellement plus tôt)</small>' : ''}</span>
+      <b class="${e.montant > 0 ? 'positif' : ''}">${fmtSigne(e.montant)}</b></button></li>`;
+}
+function dessinerChrono(p) {
+  const auj = aujourdhui();
+  const ev = p.evenements.filter((e) => e.date > auj && e.date <= p.cible);
+  const salaires = ev.filter((e) => e.montant >= 50000);
+  const paquets = [];
+  if (salaires.length) {
+    const premier = salaires[0].date, dernier = salaires[salaires.length - 1].date;
+    const pluriel = salaires.length > 1;
+    paquets.push([`D’ici ${pluriel ? 'les salaires' : 'le salaire'}`, ev.filter((e) => e.date < premier)]);
+    paquets.push([pluriel ? 'Les salaires' : 'Le salaire', ev.filter((e) => e.date >= premier && e.date <= dernier)]);
+    paquets.push([`Après ${pluriel ? 'les salaires' : 'le salaire'} : la vague`, ev.filter((e) => e.date > dernier)]);
+  } else {
+    paquets.push([`D’ici le ${dateJourMois(p.cible)}`, ev]);
+  }
+  const depart = p.prevu[0][1];
+  const arrivee = p.prevu.find(([j]) => j === p.cible)?.[1] ?? depart;
+  $('chrono-titre').textContent = `D’ici le ${dateJourMois(p.cible)}`;
+  $('chrono').innerHTML = `<div class="chrono-borne"><span>Aujourd’hui</span><b class="${depart < 0 ? 'negatif' : ''}">${fmt(depart)}</b></div>`
+    + paquets.filter(([, l]) => l.length).map(([titre, l]) => {
+      const total = l.reduce((t, e) => t + e.montant, 0);
+      return `<section class="chrono-paquet"><h4><span>${titre}</span><b class="${total > 0 ? 'positif' : ''}">${fmtSigne(total)}</b></h4>
+        <ul class="lignes a-venir-liste">${l.map(ligneEvenement).join('')}</ul></section>`;
+    }).join('')
+    + (ev.length ? '' : '<p class="vide">Rien de prévu d’ici là.</p>')
+    + `<div class="chrono-borne"><span>Le ${dateJourMois(p.cible)}</span><b class="${arrivee < 0 ? 'negatif' : ''}">${fmt(arrivee)}</b></div>`;
+  const plusLoin = p.evenements.filter((e) => e.date > p.cible);
+  $('a-venir-bloc').hidden = !plusLoin.length;
+  $('a-venir-titre').textContent = `Plus loin, jusqu’au ${dateJourMois(p.horizon)} (${plusLoin.length})`;
+  $('a-venir').innerHTML = plusLoin.map(ligneEvenement).join('');
+}
+
+$('btn-jour-cible').addEventListener('click', () => {
+  const r = prompt('Quel jour du mois regarder ? (1 à 28)\nEn général, le lendemain du prélèvement des cartes.', String(jourCible()));
+  if (r == null) return;
+  const n = Math.round(Number(r));
+  if (!(n >= 1 && n <= 28)) { alert('Choisis un jour entre 1 et 28.'); return; }
+  ecrire('jour-cible', n);
+  dessinerPrevision();
+});
 
 async function enregistrerPrevision(modif) {
   const pr = { ignores: [...(donnees.prevision?.ignores || [])], ajouts: [...(donnees.prevision?.ajouts || [])], modifs: { ...(donnees.prevision?.modifs || {}) },
@@ -389,7 +383,7 @@ async function enregistrerPrevision(modif) {
   modif(pr);
   try { await api('/api/prevision', { method: 'PUT', body: JSON.stringify(pr) }); await charger({ garderHistorique: true }); } catch (e) { alert(e.message); }
 }
-$('a-venir').addEventListener('click', (e) => {
+$('section-prevision').addEventListener('click', (e) => {
   const b = e.target.closest('[data-prevu]');
   if (!b || !prevision) return;
   const ev = prevision.evenements[b.dataset.prevu];
@@ -590,12 +584,33 @@ $('btn-fiche-recurrente').addEventListener('click', async () => {
   majFicheRecurrente();
 });
 
-// ---------- curseur dans le temps : avancer semaine par semaine ----------
-// Montre l'état prévu à une date future : solde, enveloppes au rythme actuel, charges fixes passées.
-let semaines = 0;
 const dateLongue = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 const dateCourteJ = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const dateJourMois = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 
+// Trait vertical sur la courbe de prévision, à la date du repère.
+let dateMarquee = null;
+function marquerDate(D) {
+  dateMarquee = D;
+  graphs['g-prevision']?.update('none');
+}
+const pluginMarque = {
+  id: 'marque',
+  afterDatasetsDraw(chart) {
+    if (chart.canvas.id !== 'g-prevision' || !dateMarquee) return;
+    const i = chart.data.labels.indexOf(dateMarquee);
+    if (i < 0) return;
+    const x = chart.scales.x.getPixelForValue(i);
+    const { top, bottom } = chart.chartArea;
+    const c = chart.ctx;
+    c.save(); c.strokeStyle = couleur('--encre'); c.lineWidth = 1.5; c.setLineDash([3, 3]);
+    c.beginPath(); c.moveTo(x, top); c.lineTo(x, bottom); c.stroke(); c.restore();
+  },
+};
+(function enregistrerPlugin() { if (typeof Chart === 'undefined') { setTimeout(enregistrerPlugin, 200); return; } Chart.register(pluginMarque); })();
+
+// Dépenses du mois projetées à la date D (pour l'atterrissage) : enveloppes au rythme du mois
+// mêlé à celui des 3 derniers mois, charges fixes selon la prévision.
 function projeter(D) {
   const d = donnees, k = calcul, p = prevision;
   const auj = aujourdhui(), m0 = moisCourant(), mD = D.slice(0, 7);
@@ -640,72 +655,6 @@ function projeter(D) {
     titre: `Reste prévu le ${dateCourteJ(D)}`, mois: mD,
   };
 }
-
-function majCurseur() {
-  const enCours = donnees?.mois === moisCourant() && prevision;
-  $('curseur').hidden = !enCours;
-  if (!enCours) { semaines = 0; document.body.classList.remove('projection'); $('cur-info').hidden = true; return; }
-  const auj = aujourdhui();
-  const max = Math.floor((Date.parse(prevision.horizon) - Date.parse(auj)) / (7 * 86400000));
-  semaines = Math.min(semaines, max);
-  $('cur-prec').disabled = semaines <= 0;
-  $('cur-auj').hidden = semaines <= 0;
-  $('cur-suiv').disabled = semaines >= max;
-  const D = plusJours(auj, 7 * semaines);
-  document.body.classList.toggle('projection', semaines > 0);
-  $('cur-info').hidden = semaines === 0;
-  if (semaines === 0) {
-    $('cur-nom').textContent = 'Aujourd’hui';
-    dessinerAccueil(donnees, calcul);
-    document.querySelectorAll('#page-accueil .mois-nom').forEach((e) => { e.textContent = nomMois(donnees.mois); });
-    $('prev-fin-titre').textContent = 'Fin du mois';
-    $('prev-fin').textContent = fmt(prevision.fin);
-    $('prev-fin').classList.toggle('negatif', prevision.fin < 0);
-    marquerDate(null);
-    return;
-  }
-  $('cur-nom').textContent = `Dans ${semaines} semaine${semaines > 1 ? 's' : ''} · ${dateCourteJ(D)}`;
-  const kp = projeter(D);
-  dessinerAccueil(donnees, kp);
-  document.querySelectorAll('#page-accueil .mois-nom').forEach((e) => { e.textContent = nomMois(kp.mois); });
-  const point = prevision.prevu.find(([j]) => j === D);
-  const solde = point ? point[1] : prevision.fin;
-  const avant = prevision.evenements.filter((e) => e.date > auj && e.date <= D);
-  $('cur-info').innerHTML = `Projection au <b>${dateLongue(D)}</b> : solde prévu <b class="${solde < 0 ? 'negatif' : ''}">${fmt(solde)}</b>, `
-    + `après ${avant.length} opération${avant.length > 1 ? 's' : ''} prévue${avant.length > 1 ? 's' : ''}. `
-    + 'Dépenses courantes au rythme du mois mêlé à celui des 3 derniers mois. <button id="cur-retour">Revenir à aujourd’hui</button>';
-  $('cur-retour').addEventListener('click', () => { semaines = 0; majCurseur(); });
-  $('prev-fin-titre').textContent = `Le ${dateCourteJ(D)}`;
-  $('prev-fin').textContent = fmt(solde);
-  $('prev-fin').classList.toggle('negatif', solde < 0);
-  marquerDate(D);
-}
-$('cur-prec').addEventListener('click', () => { semaines = Math.max(0, semaines - 1); majCurseur(); });
-$('cur-suiv').addEventListener('click', () => { semaines++; majCurseur(); });
-
-// Trait vertical sur la courbe de prévision, à la date du curseur.
-let dateMarquee = null;
-function marquerDate(D) {
-  dateMarquee = D;
-  graphs['g-prevision']?.update('none');
-}
-const pluginMarque = {
-  id: 'marque',
-  afterDatasetsDraw(chart) {
-    if (chart.canvas.id !== 'g-prevision' || !dateMarquee) return;
-    const i = chart.data.labels.indexOf(dateMarquee);
-    if (i < 0) return;
-    const x = chart.scales.x.getPixelForValue(i);
-    const { top, bottom } = chart.chartArea;
-    const c = chart.ctx;
-    c.save(); c.strokeStyle = couleur('--encre'); c.lineWidth = 1.5; c.setLineDash([3, 3]);
-    c.beginPath(); c.moveTo(x, top); c.lineTo(x, bottom); c.stroke(); c.restore();
-  },
-};
-(function enregistrerPlugin() { if (typeof Chart === 'undefined') { setTimeout(enregistrerPlugin, 200); return; } Chart.register(pluginMarque); })();
-
-// ---------- retour à aujourd'hui (curseur) ----------
-$('cur-auj').addEventListener('click', () => { semaines = 0; majCurseur(); });
 
 // ---------- atterrissage du mois (résultat : revenus du mois − dépenses du mois) ----------
 // Les achats carte comptent le mois de l'achat ; l'épargne programmée compte comme une dépense ;
@@ -827,14 +776,6 @@ $('ligne-atterrissage').addEventListener('click', () => {
   afficherPage('graphiques');
 });
 
-// Cartes de l'accueil : voir les paiements à débiter.
-$('comptes').addEventListener('click', (e) => {
-  const li = e.target.closest('[data-carte-ops]');
-  if (!li) return;
-  afficherPage('operations');
-  choisirFiltre(`k:${li.dataset.carteOps}`);
-});
-
 // Opérations prévues d'ici la fin du mois pour la catégorie filtrée (mois en cours).
 let aVenirAffiches = [];
 function aVenirCategorie(d) {
@@ -868,39 +809,6 @@ $('operations').addEventListener('click', (e) => {
 // et dit quoi faire : combien il faudrait, et avant quand.
 // decouvert : null tant qu'il n'est pas réglé (on ne sait pas), 0 = aucun découvert autorisé.
 const seuils = () => ({ coussin: donnees?.tresorerie?.coussin || 0, decouvert: donnees?.tresorerie?.decouvert ?? null, objectif: donnees?.tresorerie?.objectif ?? null });
-function majTresorerie(p) {
-  const { coussin, decouvert } = seuils();
-  const serie = p.prevu;
-  const bas = p.bas.solde;
-  const quand = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-  const sousZero = serie.filter(([, s]) => s < 0).length;
-  const nomCoussin = coussin ? `ton coussin de ${fmt(coussin)}` : 'zéro';
-  let niveau, texte;
-  if (decouvert != null && bas < -decouvert) {
-    const j = serie.find(([, s]) => s < -decouvert)[0];
-    niveau = 'rouge';
-    texte = decouvert
-      ? `<b>Au-delà du découvert autorisé</b> à partir du ${quand(j)} (jusqu’à ${fmt(bas)} le ${quand(p.bas.date)}). `
-        + `Il faudra <b>${fmt(-decouvert - bas)}</b> sur le compte avant le ${quand(j)} pour rester dans l’autorisation de ${fmt(decouvert)}.`
-      : `<b>Sous zéro sans découvert autorisé</b> à partir du ${quand(j)} (jusqu’à ${fmt(bas)}). Il faudra <b>${fmt(-bas)}</b> sur le compte avant le ${quand(j)}.`;
-  } else if (bas < coussin) {
-    const j = serie.find(([, s]) => s < coussin)[0];
-    niveau = bas < 0 ? 'orange' : 'jaune';
-    texte = `<b>Sous ${nomCoussin}</b> à partir du ${quand(j)}${decouvert && bas < 0 ? `, dans le découvert autorisé (${fmt(decouvert)})` : ''}`
-      + `${sousZero ? ` : ${sousZero} jour${sousZero > 1 ? 's' : ''} sous zéro prévus` : ''}. `
-      + `Pour l’éviter : <b>${fmt(coussin - bas)}</b> avant le ${quand(j)}.`;
-  } else {
-    niveau = 'vert';
-    texte = `<b>Trésorerie OK</b> jusqu’au ${quand(p.horizon)} : au plus bas ${fmt(bas - coussin)} au-dessus de ${nomCoussin}.`;
-  }
-  $('tresorerie').hidden = false;
-  $('tresorerie').className = `tresorerie niveau-${niveau}`;
-  $('tresorerie').innerHTML = texte;
-  majObjectifCreux(p);
-  majConseil();
-  $('prev-bas').classList.toggle('negatif', bas < coussin);
-}
-
 // Creux de chaque mois : solde le plus bas atteint, et jours sous zéro.
 function dessinerCreux(moisL) {
   const d = donnees;
@@ -965,22 +873,12 @@ $('btn-treso').addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
 });
 
-// ---------- objectif de creux ----------
-// Le creux du mois précédent (réel) et le prochain creux prévu, face à l'objectif.
+// ---------- creux du mois dernier (pour les encouragements) ----------
 let creuxMoisDernier = null;
-function majObjectifCreux(p) {
-  const { objectif } = seuils();
-  $('objectif-creux').hidden = objectif == null;
-  if (objectif == null) return;
+function majCreuxMoisDernier() {
   const mPrec = decalerMois(moisCourant(), -1);
   const jours = soldesPasses(`${mPrec}-01`).filter(([j]) => j.startsWith(mPrec));
   creuxMoisDernier = jours.length ? jours.reduce((a, b) => (b[1] < a[1] ? b : a))[1] : null;
-  const ecart = p.bas.solde - objectif;
-  const atteint = ecart >= 0;
-  $('objectif-creux').className = `objectif-creux ${atteint ? 'atteint' : ''}`;
-  $('objectif-creux').innerHTML = `<b>Objectif de creux : ${fmt(objectif)}</b> · prochain creux prévu ${fmt(p.bas.solde)} le ${dateCourteJ(p.bas.date)} : `
-    + (atteint ? `<b class="positif">objectif tenu ✓</b> (${fmt(ecart)} de marge)` : `encore <b>${fmt(-ecart)}</b> à trouver`)
-    + (creuxMoisDernier != null ? `<br><small>Creux ${deMois(mPrec)} : ${fmt(creuxMoisDernier)}${p.bas.solde > creuxMoisDernier ? ` · le prochain sera ${fmt(p.bas.solde - creuxMoisDernier)} plus haut 👍` : ''}</small>` : '');
 }
 
 // ---------- conseil du jour ----------
@@ -1009,7 +907,7 @@ function conseilsPossibles() {
       : `Le solde du livret projets date de ${ageLivret()} jours : pense à le mettre à jour (page Comptes), ça prend 10 secondes.`);
   }
   if (k.aClasser >= 5) conseils.push(`${k.aClasser} opérations attendent d’être classées. Deux minutes ce soir, et les chiffres seront justes.`);
-  if (jourSemaine === 0) conseils.push('C’est dimanche : 10 minutes pour classer, regarder les anneaux et le message de trésorerie. Le rituel compte plus que la volonté.');
+  if (jourSemaine === 0) conseils.push('C’est dimanche : 10 minutes pour classer et regarder le Pilotage : où en sera le compte le 10 ? Le rituel compte plus que la volonté.');
   if (k.jour <= 3) conseils.push(`Nouveau mois : prenez 20 minutes à deux pour lire la clôture ${deMois(decalerMois(d.mois, -1))} (en bas de l’écran) et décider de ce qui part au livret.`);
   const shopping = k.cats.find((c) => c.id === 'shopping');
   if (shopping && shopping.budget && shopping.depense > shopping.budget * k.fraction && k.jour >= 10) conseils.push('Les restos du midi pèsent souvent lourd dans Shopping. Une soirée de batch cooking par semaine, et c’est autant de gagné.');

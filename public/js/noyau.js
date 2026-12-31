@@ -113,14 +113,12 @@ function dessiner() {
   document.querySelectorAll('.mois-nom').forEach((e) => { e.textContent = nomMois(d.mois); });
   document.querySelectorAll('.mois-prec').forEach((b) => { b.disabled = d.mois <= d.premierMois; });
   document.querySelectorAll('.mois-suiv').forEach((b) => { b.disabled = d.mois >= moisCourant(); });
-  dessinerAccueil(d, calcul);
   dessinerOperations(d, calcul);
-  $('section-prevision').hidden = d.mois !== moisCourant() || !d.comptes.length;
+  $('section-prevision').hidden = !d.comptes.length;
   document.querySelectorAll('.mois-courant-btn').forEach((b) => { b.hidden = d.mois === moisCourant(); });
   dessinerComptes();
   majConseil();
   if (!$('page-projets').hidden) dessinerPageProjets();
-  if (d.mois !== moisCourant()) majLigneAtterrissage();
-  if (d.mois === moisCourant()) dessinerPrevision();
+  dessinerPrevision();
   if (!$('page-reglages').hidden) dessinerReglages();
 }

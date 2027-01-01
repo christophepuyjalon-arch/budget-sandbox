@@ -20,7 +20,8 @@ function comptesVirtuels(d, k) {
 }
 function projetsDuMois(d, k) {
   return d.projets.map((p) => {
-    const prevu = p.archive ? 0 : prevuProjetMois(p, d.mois);
+    // Un projet clôturé garde son budget sur les mois où il a eu lieu ; il ne compte plus pour les mois à venir.
+    const prevu = p.archive && d.mois > moisCourant() ? 0 : prevuProjetMois(p, d.mois);
     const depense = -k.ops.filter((o) => o.projet === p.id).reduce((t, o) => t + o.montant, 0);
     return { cle: `pm:${p.id}`, nom: p.nom, budget: prevu, solde: prevu - depense, depart: `Prévu en ${moisNom(d.mois)}` };
   }).filter((c) => c.budget || c.solde);

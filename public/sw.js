@@ -1,7 +1,7 @@
 // Budget — fonctionnement hors ligne : l'interface est mise en cache.
 // Les données (/api/...) ne passent jamais par le cache du service worker :
 // l'app garde elle-même la dernière version reçue.
-const CACHE = 'budget-v55';
+const CACHE = 'budget-v56';
 const COQUILLE = ['/', '/style.css', '/js/outils.js', '/js/noyau.js', '/js/operations.js', '/js/pilotage.js', '/js/graphiques.js', '/js/projets.js', '/js/comptes.js', '/js/reglages.js', '/js/demarrage.js', '/vendor/qrcode.js', '/vendor/chart.umd.js', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

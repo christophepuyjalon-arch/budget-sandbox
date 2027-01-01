@@ -12,7 +12,7 @@ Budget récupère automatiquement les opérations de vos comptes bancaires (via 
   - Fiche d’une opération : catégorie, commentaire, tags ; « faire de même… » crée une règle (catégorie, commentaire et, sur demande, tags) appliquée aussi au passé. Projet et opération récurrente sous « Projet, opération récurrente… ».
   - Actions en masse : appui long (ou « Sélectionner »), puis catégorie, projet, ajout ou retrait d’un tag, commentaire.
 - **Projets** : solde du livret projets (saisi à la main), rentrées prévues (13e mois…), plan mois par mois du livret, échéancier facultatif par projet, bilan budget / réel / écart des projets terminés et en cours.
-- **Graphiques** (période au choix : 1, 3, 6 ou 12 mois) : atterrissage de chaque mois, dépenses par mois face au budget, projets par mois ; repliables : catégories dans le temps (jusqu’à 4 empilées), budget et réalisé, tags, creux de trésorerie, solde du compte, livret.
+- **Graphiques** (période au choix : 1, 3, 6 ou 12 mois) : atterrissage de chaque mois (revenus − dépenses hors projets, avec la ligne « avec les projets »), dépenses par mois face au budget, projets par mois ; repliables : catégories dans le temps (jusqu’à 4 empilées), budget et réalisé, tags, creux de trésorerie, solde du compte, livret.
 - **Réglages** : budgets mensuels, trésorerie (coussin, découvert, objectif de creux), comptes et cartes, banque, famille (invitations par QR code), règles, **sauvegarde** (automatique chaque mois, téléchargeable et restaurable).
 - **Analyser avec Claude** : prépare un résumé des comptes (sans IBAN ni noms) à envoyer à l’app Claude.
 

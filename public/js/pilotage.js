@@ -847,7 +847,10 @@ function projeter(D) {
 // Pour le mois en cours : pré-clôture, avec les rentrées et dépenses encore attendues.
 function atterrissage(m) {
   const d = donnees;
-  const ops = opsHistorique().filter((o) => !o.epargne && !o.projet);
+  const tout = opsHistorique().filter((o) => !o.epargne);
+  const ops = tout.filter((o) => !o.projet);
+  // À part : les dépenses de projets payées depuis les comptes courants (remboursements déduits).
+  let projets = -tout.filter((o) => o.projet && o.date.startsWith(m)).reduce((t, o) => t + o.montant, 0);
   const types = Object.fromEntries(d.categories.map((c) => [c.id, c.type]));
   const duMois = ops.filter((o) => o.date.startsWith(m));
   const revenus = duMois.filter((o) => o.cat === 'revenus').reduce((t, o) => t + o.montant, 0);
@@ -870,12 +873,14 @@ function atterrissage(m) {
     if (surplus >= 30000) exceptionnel += surplus;
   }
 
+  let projetsPrevus = 0;
   let revenusAttendus = 0, depensesAVenir = 0, fixesAVenir = 0, quotidienAVenir = 0;
   const prevu = m === moisCourant();
   if (prevu && prevision && calcul && donnees.mois === m) {
     const auj = aujourdhui(), fin = `${m}-${String(joursDansMois(m)).padStart(2, '0')}`;
     for (const e of prevision.evenements) {
-      if (e.carte || e.date <= auj || e.date > fin || e.recurrence?.projet) continue;
+      if (e.carte || e.date <= auj || e.date > fin) continue;
+      if (e.recurrence?.projet) { projets -= e.montant; projetsPrevus -= e.montant; continue; }
       if (e.montant > 0) { if (!e.cat || e.cat === 'revenus') revenusAttendus += e.montant; continue; }
       if (e.cat && (types[e.cat] === 'hors' || types[e.cat] === 'enveloppe')) continue;
       fixesAVenir -= e.montant;
@@ -889,7 +894,7 @@ function atterrissage(m) {
     depensesAVenir = fixesAVenir + quotidienAVenir;
   }
   const resultat = revenus + revenusAttendus - depenses - depensesAVenir;
-  return { mois: m, revenus, revenusAttendus, exceptionnel, depenses, depensesAVenir, fixesAVenir, quotidienAVenir, resultat, prevu };
+  return { mois: m, revenus, revenusAttendus, exceptionnel, depenses, depensesAVenir, fixesAVenir, quotidienAVenir, resultat, prevu, projets, projetsPrevus, avecProjets: resultat - projets };
 }
 
 const moisNom = (m) => nomMois(m).split(' ')[0];
@@ -906,6 +911,8 @@ function dessinerDetailAtterrissage(a) {
     <div class="att-ligne"><span>Revenus du mois${ex}${a.revenusAttendus ? `<small>dont ${fmt(a.revenusAttendus)} encore attendus</small>` : ''}</span><b>${fmt(a.revenus + a.revenusAttendus)}</b></div>
     <div class="att-ligne"><span>Dépenses du mois<small>épargne programmée comprise${a.depensesAVenir ? ` · dont ${fmt(a.depensesAVenir)} encore à venir (${[a.fixesAVenir ? `${fmt(a.fixesAVenir)} de prélèvements` : '', a.quotidienAVenir ? `${fmt(a.quotidienAVenir)} de quotidien au rythme habituel` : ''].filter(Boolean).join(', ')})` : ''}</small></span><b>−${fmt(a.depenses + a.depensesAVenir)}</b></div>
     <div class="att-ligne att-total ${a.resultat < 0 ? 'negatif' : 'positif'}"><span>${a.resultat >= 0 ? 'Ce que le mois laisse' : 'Ce que le mois coûte'}</span><b>${fmtSigne(a.resultat)}</b></div>
+    ${a.projets ? `<div class="att-ligne att-hors"><span>Projets ce mois-ci<small>payés depuis les comptes courants${a.projetsPrevus ? `, dont ${fmt(a.projetsPrevus)} prévus` : ''}</small></span><b>${fmtSigne(-a.projets)}</b></div>
+    <div class="att-ligne att-hors"><span>Avec les projets</span><b class="${a.avecProjets < 0 ? 'negatif' : ''}">${fmtSigne(a.avecProjets)}</b></div>` : ''}
     ${a.exceptionnel ? `<div class="att-ligne att-hors"><span>Hors revenus exceptionnels</span><b class="${a.resultat - a.exceptionnel < 0 ? 'negatif' : ''}">${fmtSigne(a.resultat - a.exceptionnel)}</b></div>` : ''}`;
 }
 
@@ -937,8 +944,8 @@ function dessinerAtterrissages(moisL) {
       return o;
     })(),
   });
-  tableau('t-atterrissage', ['Mois', 'Revenus', 'dont exceptionnels', 'Dépenses', 'Atterrissage'],
-    liste.map((a) => [`${nomMois(a.mois)}${a.prevu ? ' (prévu)' : ''}`, fmt(a.revenus + a.revenusAttendus), fmt(a.exceptionnel), fmt(a.depenses + a.depensesAVenir), fmtSigne(a.resultat)]));
+  tableau('t-atterrissage', ['Mois', 'Revenus', 'dont exceptionnels', 'Dépenses', 'Atterrissage', 'Projets', 'Avec les projets'],
+    liste.map((a) => [`${nomMois(a.mois)}${a.prevu ? ' (prévu)' : ''}`, fmt(a.revenus + a.revenusAttendus), fmt(a.exceptionnel), fmt(a.depenses + a.depensesAVenir), fmtSigne(a.resultat), fmtSigne(-a.projets), fmtSigne(a.avecProjets)]));
 }
 
 // Ligne de conclusion en bas de l'accueil, pour le mois affiché.
@@ -953,7 +960,7 @@ async function majLigneAtterrissage() {
   $('ligne-atterrissage').classList.toggle('negatif-bord', a.resultat < 0);
   $('ligne-atterrissage').innerHTML = `<span>${texteAtterrissage(a).replace(/ : .*/, '')}</span>
     <b class="${a.resultat < 0 ? 'negatif' : 'positif'}">${fmtSigne(a.resultat)}</b>
-    <small>${a.exceptionnel ? `dont ${fmt(a.exceptionnel)} de revenus exceptionnels · ` : ''}revenus − dépenses du mois, épargne comprise ›</small>`;
+    <small>${a.exceptionnel ? `dont ${fmt(a.exceptionnel)} de revenus exceptionnels · ` : ''}${a.projets ? `avec les projets (${fmtSigne(-a.projets)}) : <b class="${a.avecProjets < 0 ? 'negatif' : ''}">${fmtSigne(a.avecProjets)}</b> · ` : ''}revenus − dépenses du mois, épargne comprise ›</small>`;
 }
 $('ligne-atterrissage').addEventListener('click', () => {
   moisAtterrissage = donnees.mois;

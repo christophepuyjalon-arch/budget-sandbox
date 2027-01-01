@@ -643,3 +643,39 @@ body.en-selection main { padding-bottom: calc(200px + env(safe-area-inset-bottom
 .sommaire-groupe .fleche-droite { color: var(--encre-2); font-size: 22px; }
 .retour { display: block; background: none; border: 0; padding: 0 0 2px; min-height: 0; color: var(--accent); font: inherit; font-weight: 600; }
 #page-reglages .entete { flex-direction: column; align-items: flex-start; }
+
+/* Pilotage : calendrier du solde */
+.n-vert { --c: #1C6B47; --f: #E3F1E9; } .n-jaune { --c: #5D6B16; --f: #EEF3D9; }
+.n-orange { --c: #8A5A00; --f: #FBEBD0; } .n-rouge { --c: #B4302A; --f: #F8DEDC; }
+@media (prefers-color-scheme: dark) {
+  .n-vert { --c: #7AD3A6; --f: #183A2A; } .n-jaune { --c: #C9D77A; --f: #2E3418; }
+  .n-orange { --c: #F0B656; --f: #3D2C10; } .n-rouge { --c: #F59A94; --f: #452020; }
+}
+.calendrier { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-tete { text-align: center; font-size: 12px; color: var(--encre-2); }
+.cal-case { display: grid; align-content: start; justify-items: start; min-height: 58px; padding: 4px 5px; margin: 0; border-radius: 8px; border: 0;
+  background: var(--f); color: var(--c); text-align: left; position: relative; overflow: hidden; }
+.cal-case small { font-size: 11px; color: var(--encre-2); white-space: nowrap; }
+.cal-case b { font: 600 14px var(--titre); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cal-case i { font-style: normal; font-size: 14px; line-height: .6; letter-spacing: -1px; }
+.cal-case.passe { opacity: .55; }
+.cal-case.auj { box-shadow: inset 0 0 0 2px var(--accent); opacity: 1; }
+.cal-case.bas { box-shadow: inset 0 0 0 2px var(--alerte); }
+.cal-case.repere::after { content: ''; position: absolute; top: 0; right: 0; border: 7px solid transparent; border-top-color: var(--encre); border-right-color: var(--encre); }
+.cal-case.choisi { outline: 2px solid var(--encre); outline-offset: 1px; }
+.jour-detail { background: var(--surface); border-radius: 12px; padding: 10px 12px 4px; margin-top: 10px; }
+.jour-detail h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; }
+.jour-detail h4 span::first-letter { text-transform: uppercase; }
+.jour-detail h4 small { font-weight: 500; color: var(--encre-2); }
+.jour-detail h4 b { font: 600 19px var(--titre); font-variant-numeric: tabular-nums; }
+.jour-detail .discret-texte { margin: 0 0 4px; font-size: 13px; }
+.jour-detail .quand { display: none !important; }
+.jour-detail .ligne-passee { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; }
+.jour-detail .vide { margin: 6px 0 10px; }
+.legende-cal { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; margin: 8px 0 0; }
+.legende-cal span { background: var(--f); color: var(--c); padding: 1px 8px; border-radius: 999px; }
+.legende-cal .cle-bas { background: none; color: var(--encre-2); box-shadow: inset 0 0 0 2px var(--alerte); }
+.legende-cal .cle-repere { background: none; color: var(--encre-2); position: relative; padding-right: 16px; box-shadow: inset 0 0 0 1px var(--filet); }
+.legende-cal .cle-repere::after { content: ''; position: absolute; top: 0; right: 0; border: 5px solid transparent; border-top-color: var(--encre); border-right-color: var(--encre); border-top-right-radius: 999px; }
+.courbe-repliee { margin: 12px 0 4px; }
+.courbe-repliee summary { cursor: pointer; color: var(--encre-2); font-size: 14px; padding: 6px 0; }

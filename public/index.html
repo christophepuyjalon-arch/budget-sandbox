@@ -120,8 +120,17 @@
       <button id="btn-jour-cible" class="cap-repere"></button>
     </section>
 
-    <div class="cadre-graph petit"><canvas id="g-prevision" role="img" aria-label="Solde réel puis prévu jusqu’au repère"></canvas></div>
-    <p class="legende" id="legende-prevision"></p>
+    <section aria-labelledby="cal-titre">
+      <h3 class="titre-section" id="cal-titre">Le solde, jour par jour</h3>
+      <div id="calendrier" class="calendrier"></div>
+      <p class="legende-cal" id="legende-cal"></p>
+      <div id="jour-detail" class="jour-detail" aria-live="polite"></div>
+    </section>
+    <details class="courbe-repliee" id="courbe-repliee">
+      <summary>Voir la courbe</summary>
+      <div class="cadre-graph petit"><canvas id="g-prevision" role="img" aria-label="Solde réel puis prévu jusqu’au repère"></canvas></div>
+      <p class="legende" id="legende-prevision"></p>
+    </details>
 
     <section aria-labelledby="chrono-titre">
       <h3 class="titre-section" id="chrono-titre">D’ici là</h3>

@@ -363,6 +363,7 @@ async function dessinerPrevision() {
     + `${c.objectif != null ? '<span><i class="trait-objectif"></i>Objectif</span>' : ''}${c.plancher != null ? '<span><i class="trait-decouvert"></i>Découvert</span>' : ''}`
     + `<span><i class="trait-repere"></i>Le ${jourCible()}</span>`;
 
+  dessinerCalendrier(p, c);
   dessinerChrono(p);
   majBoutonEcheancier(p);
   if ($('dlg-echeancier').open) dessinerEcheancier();
@@ -411,6 +412,87 @@ function dessinerChrono(p) {
   $('a-venir-titre').textContent = `Plus loin, jusqu’au ${dateJourMois(p.horizon)} (${plusLoin.length})`;
   $('a-venir').innerHTML = plusLoin.map(ligneEvenement).join('');
 }
+
+// ---------- calendrier du solde ----------
+// Chaque case : le solde du soir (réel pour les jours passés, prévu ensuite), en couleur selon l'objectif.
+// Toucher un jour affiche ses opérations ; celles à venir se corrigent comme dans la liste.
+let jourChoisi = null;
+let joursCalendrier = [];
+function niveauSolde(s, c) {
+  const reference = c.objectif ?? c.plancher ?? 0;
+  if (c.plancher != null && s < c.plancher) return 'rouge';
+  if (s < reference) return 'orange';
+  if (s < Math.max(reference + 50000, 0)) return 'jaune';   // vert : positif et nettement au-dessus de la référence
+  return 'vert';
+}
+function montantCourt(c) {
+  const e = c / 100;
+  return Math.abs(e) >= 1000 ? `${(e / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} k` : Math.round(e).toLocaleString('fr-FR');
+}
+function dessinerCalendrier(p, c) {
+  const auj = aujourdhui();
+  const soldes = Object.fromEntries([...p.reel, ...p.prevu]);
+  const dernier = p.prevu[p.prevu.length - 1][0];
+  const fin = [[p.cible, plusJours(auj, 27)].sort().pop(), dernier].sort()[0];
+  const courants = new Set(donnees.comptes.filter((x) => !x.masque && x.type !== 'epargne').map((x) => x.id));
+  const mouvementsPasses = {};
+  for (const o of historique.operations) {
+    if (courants.has(o.compte) && o.statut === 'BOOK' && o.date_compta >= plusJours(auj, -14) && o.date_compta <= auj) (mouvementsPasses[o.date_compta] ??= []).push(o);
+  }
+  // Du lundi de la semaine dernière au dimanche qui suit la fin.
+  const lundi = (iso) => { const x = new Date(`${iso}T12:00:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return isoLocal(x); };
+  const debut = lundi(plusJours(auj, -6));
+  const dimanche = plusJours(lundi(fin), 6);
+  joursCalendrier = [];
+  let bas = null;
+  for (let j = debut; j <= dimanche; j = lendemain(j)) {
+    const solde = soldes[j];
+    const ops = j <= auj ? (mouvementsPasses[j] || []) : p.evenements.filter((e) => e.date === j);
+    const d = { j, solde, ops, dedans: solde != null && j <= fin };
+    joursCalendrier.push(d);
+    if (d.dedans && j >= auj && (!bas || solde < bas.solde)) bas = d;
+  }
+  if (!joursCalendrier.some((d) => d.j === jourChoisi && d.dedans)) jourChoisi = bas?.j || auj;
+  const nomsMois = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '');
+  const jourLong = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('calendrier').innerHTML = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((x) => `<span class="cal-tete" aria-hidden="true">${x}</span>`).join('')
+    + joursCalendrier.map((d) => {
+      if (!d.dedans) return '<span class="cal-vide"></span>';
+      const n = Number(d.j.slice(8));
+      const classes = [`n-${niveauSolde(d.solde, c)}`, d.j < auj ? 'passe' : '', d.j === auj ? 'auj' : '', d === bas ? 'bas' : '', d.j === p.cible ? 'repere' : '', d.j === jourChoisi ? 'choisi' : ''].filter(Boolean).join(' ');
+      const nb = d.ops.filter((e) => !e.saute).length;
+      const label = `${jourLong(d.j)}, solde ${d.j <= auj ? '' : 'prévu '}${fmt(d.solde)}${nb ? `, ${nb} mouvement${nb > 1 ? 's' : ''}` : ''}${d === bas ? ', point bas' : ''}${d.j === p.cible ? ', repère' : ''}`;
+      return `<button class="cal-case ${classes}" data-jour="${d.j}" aria-label="${echapper(label)}" aria-pressed="${d.j === jourChoisi}">
+        <small>${n === 1 || d.j === debut ? `${n} ${nomsMois(d.j)}` : n}</small><b>${montantCourt(d.solde)}</b><i aria-hidden="true">${'•'.repeat(Math.min(nb, 3))}</i></button>`;
+    }).join('');
+  $('legende-cal').innerHTML = `<span class="n-vert">confortable</span><span class="n-jaune">${c.objectif != null || c.plancher != null ? `au-dessus ${c.objectif != null ? 'de l’objectif' : 'du découvert'}` : 'proche de zéro'}</span>`
+    + `${c.objectif != null ? '<span class="n-orange">sous l’objectif</span>' : ''}${c.plancher != null ? '<span class="n-rouge">au-delà du découvert</span>' : ''}`
+    + `<span class="cle-bas">point bas</span><span class="cle-repere">le ${jourCible()}</span>`;
+  dessinerJourChoisi(p, c, bas);
+}
+function dessinerJourChoisi(p, c, bas) {
+  const auj = aujourdhui();
+  const d = joursCalendrier.find((x) => x.j === jourChoisi);
+  if (!d) { $('jour-detail').innerHTML = ''; return; }
+  const titre = new Date(`${d.j}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const marques = [d.j === auj ? 'aujourd’hui' : '', d === bas ? 'point bas' : '', d.j === p.cible ? 'repère' : ''].filter(Boolean);
+  const lignes = d.j <= auj
+    ? d.ops.map((o) => `<li><div class="ligne-passee"><span class="quoi">${echapper(o.libelle)}</span><b class="${o.montant > 0 ? 'positif' : ''}">${fmtSigne(o.montant)}</b></div></li>`).join('')
+    : d.ops.map(ligneEvenement).join('');
+  $('jour-detail').innerHTML = `<h4><span>${titre}${marques.length ? ` <small>· ${marques.join(' · ')}</small>` : ''}</span>`
+    + `<b class="${d.solde < 0 ? 'negatif' : ''}">${fmt(d.solde)}</b></h4>`
+    + `<p class="discret-texte">${d.j < auj ? 'Solde réel du soir.' : d.j === auj ? 'Solde actuel.' : 'Solde prévu le soir.'}</p>`
+    + (lignes ? `<ul class="lignes a-venir-liste">${lignes}</ul>` : '<p class="vide">Aucun mouvement ce jour-là.</p>');
+}
+$('calendrier').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-jour]');
+  if (!b || !prevision) return;
+  jourChoisi = b.dataset.jour;
+  document.querySelectorAll('#calendrier .cal-case').forEach((x) => { const oui = x.dataset.jour === jourChoisi; x.classList.toggle('choisi', oui); x.setAttribute('aria-pressed', oui); });
+  const c = capPilotage(prevision);
+  const bas = joursCalendrier.find((x) => x.j === document.querySelector('#calendrier .cal-case.bas')?.dataset.jour);
+  dessinerJourChoisi(prevision, c, bas);
+});
 
 $('btn-jour-cible').addEventListener('click', () => {
   const r = prompt('Quel jour du mois regarder ? (1 à 28)\nEn général, le lendemain du prélèvement des cartes.', String(jourCible()));

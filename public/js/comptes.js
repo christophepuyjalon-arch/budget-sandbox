@@ -7,7 +7,8 @@ function comptesVirtuels(d, k) {
   const env = k.cats.filter((c) => c.type === 'enveloppe');
   const fixes = k.cats.filter((c) => c.type === 'fixe');
   const aClasser = Math.max(k.depenseAClasser || 0, 0);
-  const sous = (l) => l.map((c) => ({ cle: `c:${c.id}`, nom: c.nom, solde: c.budget - c.depense, budget: c.budget }));
+  // Une catégorie sans budget et sans aucune opération ce mois-ci n'apporte rien : elle est masquée.
+  const sous = (l) => l.filter((c) => c.budget || c.depense).map((c) => ({ cle: `c:${c.id}`, nom: c.nom, solde: c.budget - c.depense, budget: c.budget }));
   const quotidien = { cle: 'quotidien', nom: 'Quotidien', budget: env.reduce((t, c) => t + c.budget, 0), sous: sous(env) };
   if (aClasser) quotidien.sous.push({ cle: 'aclasser', nom: 'À classer', solde: -aClasser, budget: 0 });
   quotidien.solde = quotidien.sous.reduce((t, c) => t + c.solde, 0);
